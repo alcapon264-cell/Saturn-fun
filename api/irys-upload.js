@@ -1,4 +1,6 @@
-const ALLOWED_ORIGINS = (process.env.SATURN_ALLOWED_ORIGINS || "")
+const ALLOWED_ORIGINS = [process.env.SATURN_ALLOWED_ORIGINS, process.env.SATURN_EXTRA_ALLOWED_ORIGINS]
+  .filter(Boolean)
+  .join(",")
   .split(",")
   .map((x) => x.trim().replace(/\/+$/, ""))
   .filter(Boolean);
