@@ -38,6 +38,7 @@ const routes = {
   'lifi-quote': 'lifiQuote',
   'lifi-status': 'lifiStatus',
   'bnb-holders': 'bnbHolders',
+  'upload-auth': 'uploadAuth',
 };
 
 export default async function handler(req, res) {

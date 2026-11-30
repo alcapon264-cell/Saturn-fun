@@ -10,7 +10,7 @@ function cors(req, res) {
 
   res.setHeader("Vary", "Origin");
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Saturn-Session, X-Saturn-Upload-Ticket");
 
   if (origin && ALLOWED_ORIGINS.includes(origin)) {
     res.setHeader("Access-Control-Allow-Origin", origin);
@@ -79,77 +79,87 @@ export function uploadLimited(req, now = Date.now(), max = 10) {
   return r.n > max;
 }
 
-export default async function handler(req, res) {
-  if (cors(req, res) !== true) return;
+/* ---- authorization ----
+ * An upload is accepted only for (a) a signed-in Saturn account or (b) a wallet holding a short-lived upload ticket. The decision is made by
+ * the main Saturn backend (POST /api/upload-auth): it verifies the Privy/Firebase token AND the live Saturn session, enforces bans, and meters a
+ * per-user and a global daily quota atomically. This service holds no auth secrets; it only forwards the caller's own credential headers.
+ * Fails CLOSED: if the backend cannot be reached the upload is refused and nothing is spent. */
+const AUTH_BACKEND = String(process.env.SATURN_AUTH_BACKEND_URL || "https://saturn-backend-gilt.vercel.app").replace(/\/+$/, "");
 
-  if (req.method !== "POST") {
-    return res.status(405).json({ error: "Method not allowed" });
+export async function authorizeUpload(req, bytes, fetchImpl = fetch) {
+  const h = req.headers || {};
+  const bearer = /^Bearer \S+$/.test(String(h.authorization || "")) ? String(h.authorization) : "";
+  const ticket = String(h["x-saturn-upload-ticket"] || "");
+  if (!bearer && !ticket) return { ok: false, status: 401, error: "Sign in to upload." };
+  const fwd = { "content-type": "application/json" };
+  if (bearer) {
+    fwd.authorization = bearer;
+    if (h["x-saturn-session"]) fwd["x-saturn-session"] = String(h["x-saturn-session"]).slice(0, 80);
   }
-
+  const ctl = new AbortController();
+  const tm = setTimeout(() => ctl.abort(), 8000);
   try {
-    const body = req.body || {};
-
-    const input =
-      body.dataUrl ||
-      body.data ||
-      body.image ||
-      body.file;
-
-    if (!input) {
-      return res.status(400).json({
-        error: "Missing upload data"
-      });
-    }
-
-    if (uploadLimited(req)) {
-      return res.status(429).json({ error: "Too many uploads. Try again in a minute." });
-    }
-
-    const parsed = validateUpload(input);
-
-    if (!parsed.ok) {
-      return res.status(parsed.status).json({ error: parsed.error });
-    }
-
-    const { Uploader } = await import("@irys/upload");
-    const { Solana } = await import("@irys/upload-solana");
-
-    const privateKey = process.env.IRYS_SOLANA_PRIVATE_KEY;
-
-    if (!privateKey) {
-      return res.status(500).json({
-        error: "Upload service unavailable"
-      });
-    }
-
-    const irys = await Uploader(Solana)
-  .withWallet(privateKey)
-  .withRpc("https://api.mainnet-beta.solana.com");
-      
-    const receipt = await irys.upload(parsed.buffer, {
-      tags: [
-        {
-          name: "Content-Type",
-          value: parsed.mime
-        }
-      ]
+    const r = await fetchImpl(AUTH_BACKEND + "/api/upload-auth", {
+      method: "POST", headers: fwd, signal: ctl.signal,
+      body: JSON.stringify({ action: "consume", bytes, ...(bearer ? {} : { ticket }) })
     });
-
-    const id = receipt?.id;
-
-    if (!id) {
-      throw new Error("Irys returned no transaction id");
+    const j = await r.json().catch(() => null);
+    if (r.status === 200 && j && j.ok === true) return { ok: true };
+    if ([401, 403, 429].includes(r.status) || r.status === 503) {
+      return { ok: false, status: r.status, error: String((j && j.error) || "Not authorized to upload.").slice(0, 120), ...(j && j.code ? { code: String(j.code).slice(0, 40) } : {}) };
     }
-
-    return res.status(200).json({
-      id,
-      uri: `https://gateway.irys.xyz/${id}`
-    });
-  } catch (error) {
-    console.error("Irys upload failed:", error);
-
-    return res.status(500).json({
-      error: "Upload failed. Try again."
-    });
+    return { ok: false, status: 503, error: "Upload service unavailable" };
+  } catch {
+    return { ok: false, status: 503, error: "Upload service unavailable" };
+  } finally {
+    clearTimeout(tm);
   }
-           }
+}
+
+async function irysUpload(buffer, mime) {
+  const { Uploader } = await import("@irys/upload");
+  const { Solana } = await import("@irys/upload-solana");
+  const privateKey = process.env.IRYS_SOLANA_PRIVATE_KEY;
+  if (!privateKey) return null;
+  const irys = await Uploader(Solana).withWallet(privateKey).withRpc("https://api.mainnet-beta.solana.com");
+  const receipt = await irys.upload(buffer, { tags: [{ name: "Content-Type", value: mime }] });
+  return receipt && receipt.id;
+}
+
+export function createHandler({ authorize = authorizeUpload, upload = irysUpload } = {}) {
+  return async function handler(req, res) {
+    if (cors(req, res) !== true) return;
+    if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
+
+    try {
+      // 1. cheap gates first: per-IP rate limit, then credentials must be present at all
+      if (uploadLimited(req)) return res.status(429).json({ error: "Too many uploads. Try again in a minute." });
+      const h = req.headers || {};
+      if (!/^Bearer \S+$/.test(String(h.authorization || "")) && !h["x-saturn-upload-ticket"]) {
+        return res.status(401).json({ error: "Sign in to upload." });
+      }
+
+      // 2. content must be valid BEFORE any quota is spent
+      const body = req.body || {};
+      const input = body.dataUrl || body.data || body.image || body.file;
+      if (!input) return res.status(400).json({ error: "Missing upload data" });
+      const parsed = validateUpload(input);
+      if (!parsed.ok) return res.status(parsed.status).json({ error: parsed.error });
+
+      // 3. identity + per-user / global quota, decided by the main backend
+      const a = await authorize(req, parsed.buffer.length);
+      if (!a.ok) return res.status(a.status).json({ error: a.error, ...(a.code ? { code: a.code } : {}) });
+
+      // 4. only now is the funded Irys wallet used
+      const id = await upload(parsed.buffer, parsed.mime);
+      if (id === null) return res.status(500).json({ error: "Upload service unavailable" });
+      if (!id) throw new Error("Irys returned no transaction id");
+      return res.status(200).json({ id, uri: `https://gateway.irys.xyz/${id}` });
+    } catch (error) {
+      console.error("Irys upload failed:", error);
+      return res.status(500).json({ error: "Upload failed. Try again." });
+    }
+  };
+}
+
+export default createHandler();

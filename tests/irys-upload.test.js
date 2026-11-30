@@ -57,7 +57,7 @@ function fakeRes() { return { code: 200, body: null, headers: {}, setHeader(k, v
 test('irys upload handler: rejects bad uploads BEFORE touching Irys or any key, with generic errors', async () => {
   for (const [dataUrl, code] of [['data:text/html;base64,' + b64('<script>1</script>'), 415], ['data:image/svg+xml;base64,' + b64('<svg/>'), 415], ['junk', 400]]) {
     const res = fakeRes();
-    await handler({ method: 'POST', headers: { origin: 'https://saturn.example', 'x-forwarded-for': '198.51.100.' + code }, body: { dataUrl } }, res);
+    await handler({ method: 'POST', headers: { origin: 'https://saturn.example', authorization: 'Bearer test', 'x-forwarded-for': '198.51.100.' + code }, body: { dataUrl } }, res);
     assert.equal(res.code, code);
     assert.ok(!/key|private|IRYS_/i.test(JSON.stringify(res.body)), 'no secrets / config in responses');
   }
