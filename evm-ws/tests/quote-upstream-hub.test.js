@@ -104,7 +104,7 @@ test('hub: validates every inbound message and never accepts RPC URLs, methods o
   await tick(30);
   assert.deepEqual(ws.of('evm_error').map(e => e.code), ['bad_json', 'bad_message', 'bad_message', 'unknown_type', 'unsupported_chain', 'bad_token', 'subscribe_pool_deprecated']);
   assert.equal(ws.of('evm_subscribed').length, 2, 'subscription receipt and final discovery status are both acknowledged');
-  assert.deepEqual(ws.of('evm_subscribed').map(m => m.status), ['discovering', 'no_pools']);
+  assert.deepEqual(ws.of('evm_subscribed').map(m => m.status), ['discovering', 'live']); // hubSetup() deploys a verified pool for LOW, so the final status is live; the unknown rpcUrl field is ignored, never used
   H.engine.shutdown();
 });
 test('hub: only subscribed tokens are delivered; multiple tokens per client; no raw logs ever reach a browser', async () => {
