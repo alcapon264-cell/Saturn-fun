@@ -9,19 +9,21 @@ import { createApp } from '../lib/app.js';
 const A = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 const enc = b => { let n = 0n; for (const x of b) n = (n << 8n) | BigInt(x); let o = ''; while (n > 0n) { o = A[Number(n % 58n)] + o; n /= 58n; } return o; };
 const ORIGIN = 'https://thunderous-marshmallow-0bceda.netlify.app', MINT = enc(crypto.randomBytes(32)), TREASURY = enc(crypto.randomBytes(32)), SIG = '5'.repeat(88);
-const html = fs.readFileSync(new URL('../../index-14.html', import.meta.url), 'utf8').split('\n');
+const FRONTEND = process.env.SATURN_FRONTEND_HTML || new URL('../../saturn-frontend._/index.html', import.meta.url);
+const haveFrontend = fs.existsSync(FRONTEND);
+const html = haveFrontend ? fs.readFileSync(FRONTEND, 'utf8').split('\n') : [];
 const a = html.findIndex(l => l.startsWith('const BACKEND_URL=')), b = html.findIndex(l => l.startsWith('// Wallet trade history.'));
 const src = html.slice(a, b).join('\n');
 const memStore = () => { const d = new Map(); return { d, async get(p) { return d.has(p) ? structuredClone(d.get(p)) : null; }, async set(p, v, m) { d.set(p, m ? { ...(d.get(p) || {}), ...v } : v); }, async create(p, v) { if (d.has(p)) return false; d.set(p, structuredClone(v)); return true; }, async list(c) { return [...d].filter(([k]) => k.startsWith(c + '/')).map(([, v]) => v); } }; };
 function harness({ backendUrl = 'https://backend.test', rpcSeq }) {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519'), wallet = enc(Buffer.from(publicKey.export({ format: 'jwk' }).x, 'base64url')), store = memStore(), seq = [...(typeof rpcSeq === 'function' ? rpcSeq(wallet) : rpcSeq)], calls = [];
   const app = createApp({ auth: { async verifyIdToken(t) { if (t !== 'user-token') throw new Error('bad'); return { uid: 'U1', email: 'u@x' }; } }, store, rpc: { async getTransaction() { return seq.length > 1 ? seq.shift() : seq[0]; } }, env: { SATURN_ALLOWED_ORIGINS: ORIGIN, OWNER_UIDS: 'OWNER', PLATFORM_TREASURY_WALLET: TREASURY } });
-  const routes = { '/api/events': app.events, '/api/link-wallet': app.linkWallet, '/api/account': app.account };
-  const fetch = async (url, o) => { const path = new URL(url).pathname; calls.push({ path, headers: o.headers, body: JSON.parse(o.body) });
+  const routes = { '/api/settings': app.settings, '/api/events': app.events, '/api/link-wallet': app.linkWallet, '/api/account': app.account };
+  const fetch = async (url, o) => { const path = new URL(url).pathname; if (path !== '/api/settings') calls.push({ path, headers: o.headers, body: JSON.parse(o.body) });
     const res = { headers: {}, setHeader(k, v) { this.headers[k] = v; }, end(x) { this.body = x ? JSON.parse(x) : null; } };
-    await routes[path]({ method: 'POST', url: path, headers: { origin: ORIGIN, ...(o.headers.authorization ? { authorization: o.headers.authorization } : {}) }, body: JSON.parse(o.body) }, res);
+    await routes[path]({ method: 'POST', url: path, headers: { origin: ORIGIN, ...(o.headers.authorization ? { authorization: o.headers.authorization } : {}), ...(o.headers['x-saturn-session'] ? { 'x-saturn-session': o.headers['x-saturn-session'] } : {}) }, body: JSON.parse(o.body) }, res);
     return { status: res.statusCode, json: async () => res.body }; };
-  const ctx = { IdentityLink: { state: 'unknown' }, /* stand-in: the real IdentityLink is tested in tests/privy_login.test.js */ fetch, sleep: async () => {}, TextEncoder, bytesToB64: x => Buffer.from(x).toString('base64'),
+  const ls = new Map(), ctx = { localStorage: { getItem: k => (ls.has(k) ? ls.get(k) : null), setItem: (k, v) => ls.set(k, String(v)), removeItem: k => ls.delete(k) }, toast() {}, saturnLogout() {}, PrivyWalletService: { _client: async () => { throw new Error('no privy in tests'); } }, PrivyAuth: { accessToken: async () => null }, IdentityLink: { state: 'unknown' }, /* stand-in: the real IdentityLink is tested in tests/privy_login.test.js */ fetch, sleep: async () => {}, TextEncoder, bytesToB64: x => Buffer.from(x).toString('base64'),
     AuthService: { user: { uid: 'U1' }, _auth: { currentUser: { getIdToken: async () => 'user-token' } } },
     WalletService: { address: wallet, signMessage: async m => new Uint8Array(crypto.sign(null, Buffer.from(m), privateKey)) } };
   vm.createContext(ctx); vm.runInContext(src.replace(/const BACKEND_URL='[^']*';/, `const BACKEND_URL='${backendUrl}';`) + ';this.SyncService=SyncService;this.BACKEND_URL=BACKEND_URL;', ctx);
@@ -31,7 +33,7 @@ const tx = (w) => ({ blockTime: 1_700_000_000, transaction: { message: { account
   meta: { err: null, fee: 5000, preBalances: [5e9, 0, 0], postBalances: [4.9e9, 1e6, 0], preTokenBalances: [], postTokenBalances: [{ owner: w, mint: MINT, uiTokenAmount: { amount: '777' } }] } });
 
 test('shipped default: BACKEND_URL is the deployed backend (https, no trailing slash); with an empty value every sync call is a no-op with NO network request', async () => {
-  assert.equal(/^const BACKEND_URL='([^']*)';/.exec(html[a])[1], 'https://saturn-backend-4sfwevstv-saturn-81f4.vercel.app');
+  assert.equal(/^const BACKEND_URL='([^']*)';/.exec(html[a])[1], 'https://saturn-backend-gilt.vercel.app');
   const h = harness({ backendUrl: '', rpcSeq: [null] }); assert.equal(await h.S.report({ type: 'trade', side: 'buy', wallet: h.wallet, mint: MINT, sig: SIG }), null); assert.equal(await h.S.account(), null); assert.equal(h.calls.length, 0); });
 test('wallet link: the page signs with the wallet and the backend verifies it (frontend <-> backend)', async () => {
   const h = harness({ rpcSeq: [null] }); const r = await h.S.linkWallet(); assert.equal(r.ok, true); assert.equal((await h.store.get('walletLinks/' + h.wallet)).uid, 'U1'); assert.deepEqual((await h.store.get('users/U1')).wallets, [h.wallet]);
