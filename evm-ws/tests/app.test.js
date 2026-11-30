@@ -35,7 +35,7 @@ test('end to end: browser subscribes by token, a swap on the (fake) chain arrive
     assert.ok(await until(() => ws.inbox.find(m => m.type === 'evm_ws_snapshot')) && await until(() => ws.inbox.find(m => m.type === 'evm_hello')));
     S.up.open(); S.up.ackAll();
     ws.send(JSON.stringify({ type: 'subscribe_token', chain: 'arb', token: LOW }));
-    const ack = await until(() => ws.inbox.find(m => m.type === 'evm_subscribed')); assert.equal(ack.status, 'live');
+    const ack = await until(() => ws.inbox.find(m => m.type === 'evm_subscribed' && m.status === 'live')); assert.equal(ack.status, 'live'); // the hub acknowledges immediately with 'discovering' and then again with the final status
     const snap = await until(() => ws.inbox.find(m => m.type === 'evm_market' && m.snapshot)); assert.ok(Math.abs(snap.priceUsd - 0.02) < 1e-6);
     S.up.ackAll(); assert.ok(S.up.subIdFor(S.pool), 'relay subscribed upstream to the verified pool, not to anything the browser named');
     ws.inbox.length = 0;
