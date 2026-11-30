@@ -56,4 +56,4 @@ test('ATOMIC: concurrent identical requests -> one creates, the rest are idempot
   const { app } = mk(memStore(true)); const rs = await Promise.all([1, 2, 3].map(() => link(app, privy(), pad('fb-fresh-A')))); assert.ok(rs.every(r => r.statusCode === 200)); assert.equal(rs.filter(r => r.body.duplicate).length, 2); });
 test('ATOMIC: the production store implements createPair with a Firestore transaction (runTransaction + t.get + t.create), and the link endpoint uses it', async () => {
   const fs = await import('node:fs'); const d = fs.readFileSync(new URL('../lib/deps.js', import.meta.url), 'utf8'), a = fs.readFileSync(new URL('../lib/app.js', import.meta.url), 'utf8');
-  assert.match(d, /createPair[\s\S]*fs\.runTransaction[\s\S]*t\.get\(ra\)[\s\S]*t\.create\(ra, da\)[\s\S]*t\.create\(rb, db\)/); assert.match(a, /store\.createPair\('identityLinks\/fb_'/); assert.ok(!/store\.create\('identityLinks/.test(a)); });
+  assert.match(d, /createPair[\s\S]*fs\.runTransaction[\s\S]*t\.get\(ra\)[\s\S]*t\.create\(ra, da\)[\s\S]*t\.create\(rb, db\)/); assert.match(a, /store\.createPair\(\s*'identityLinks\/fb_'/); assert.ok(!/store\.create\('identityLinks/.test(a)); });

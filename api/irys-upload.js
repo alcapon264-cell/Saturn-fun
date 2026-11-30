@@ -30,21 +30,53 @@ function cors(req, res) {
   return true;
 }
 
-function dataUrlToBuffer(dataUrl) {
-  const match = String(dataUrl || "").match(
-    /^data:([^;,]+)?(?:;base64)?,([\s\S]*)$/
-  );
+/* ---- upload validation (security hardening) ----
+ * The Irys wallet pays for every upload, so the endpoint accepts ONLY what Saturn actually sends: raster token/profile images and token-metadata JSON.
+ * The content type stored with the file is decided HERE from the file's own bytes, never copied from the caller's data URL, so a caller cannot
+ * publish HTML or SVG (script) under Saturn's wallet. */
+const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
+const MAX_JSON_BYTES = 64 * 1024;
+const RASTER = {
+  'image/png': b => b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 && b[4] === 0x0d && b[5] === 0x0a && b[6] === 0x1a && b[7] === 0x0a,
+  'image/jpeg': b => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+  'image/gif': b => b.length > 6 && b.subarray(0, 4).toString('latin1') === 'GIF8' && (b[4] === 0x37 || b[4] === 0x39) && b[5] === 0x61,
+  'image/webp': b => b.length > 12 && b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP'
+};
 
-  if (!match) return null;
+export function validateUpload(input) {
+  const m = /^data:([a-z0-9.+\/-]+)?;base64,([A-Za-z0-9+/]+={0,2})$/i.exec(String(input || ''));
+  if (!m) return { ok: false, status: 400, error: 'Upload must be a base64 data URL' };
+  const claimed = String(m[1] || '').toLowerCase();
+  const buffer = Buffer.from(m[2], 'base64');
+  if (!buffer.length) return { ok: false, status: 400, error: 'Empty upload' };
+  if (claimed === 'application/json') {
+    if (buffer.length > MAX_JSON_BYTES) return { ok: false, status: 413, error: 'Metadata exceeds 64 KiB limit' };
+    try {
+      const o = JSON.parse(buffer.toString('utf8'));
+      if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('not an object');
+    } catch { return { ok: false, status: 415, error: 'Metadata must be a JSON object' }; }
+    return { ok: true, buffer, mime: 'application/json' };
+  }
+  if (!Object.prototype.hasOwnProperty.call(RASTER, claimed)) {
+    return { ok: false, status: 415, error: 'Unsupported file type. Use PNG, JPEG, GIF or WebP.' };
+  }
+  if (buffer.length > MAX_IMAGE_BYTES) return { ok: false, status: 413, error: 'Upload exceeds 3 MiB limit' };
+  if (!RASTER[claimed](buffer)) return { ok: false, status: 415, error: 'File content does not match its type' };
+  return { ok: true, buffer, mime: claimed };
+}
 
-  const mime = match[1] || "application/octet-stream";
-  const data = match[2];
-
-  const buffer = dataUrl.includes(";base64,")
-    ? Buffer.from(data, "base64")
-    : Buffer.from(decodeURIComponent(data));
-
-  return { buffer, mime };
+/* per-IP limiter (in-memory: best effort per serverless instance; Vercel overwrites x-forwarded-for with the real client address) */
+const hits = new Map();
+export function uploadLimited(req, now = Date.now(), max = 10) {
+  const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown';
+  const r = hits.get(ip);
+  if (!r || now - r.t > 60000) {
+    hits.set(ip, { t: now, n: 1 });
+    if (hits.size > 5000) for (const [k, v] of hits) if (now - v.t > 60000) hits.delete(k);
+    return false;
+  }
+  r.n++;
+  return r.n > max;
 }
 
 export default async function handler(req, res) {
@@ -69,18 +101,14 @@ export default async function handler(req, res) {
       });
     }
 
-    const parsed = dataUrlToBuffer(input);
-
-    if (!parsed) {
-      return res.status(400).json({
-        error: "Upload must be a data URL"
-      });
+    if (uploadLimited(req)) {
+      return res.status(429).json({ error: "Too many uploads. Try again in a minute." });
     }
 
-    if (parsed.buffer.length > 3 * 1024 * 1024) {
-      return res.status(413).json({
-        error: "Upload exceeds 3 MiB limit"
-      });
+    const parsed = validateUpload(input);
+
+    if (!parsed.ok) {
+      return res.status(parsed.status).json({ error: parsed.error });
     }
 
     const { Uploader } = await import("@irys/upload");
@@ -90,7 +118,7 @@ export default async function handler(req, res) {
 
     if (!privateKey) {
       return res.status(500).json({
-        error: "IRYS_SOLANA_PRIVATE_KEY is not configured"
+        error: "Upload service unavailable"
       });
     }
 
@@ -121,7 +149,7 @@ export default async function handler(req, res) {
     console.error("Irys upload failed:", error);
 
     return res.status(500).json({
-      error: error?.message || "Irys upload failed"
+      error: "Upload failed. Try again."
     });
   }
            }
