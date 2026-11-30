@@ -27,7 +27,8 @@ function harness(authResult) {
   });
   return { h, calls };
 }
-test('irys: NO credentials -> 401 and neither the quota backend nor the Irys wallet is touched', async () => {
+test('irys (enforce): NO credentials -> 401 and neither the quota backend nor the Irys wallet is touched', async () => {
+  process.env.UPLOAD_AUTH_MODE = 'enforce';
   const { h, calls } = harness({ ok: true });
   const res = fakeRes(); await h(req(), res);
   assert.equal(res.code, 401); assert.equal(calls.auth, 0); assert.equal(calls.upload, 0);
@@ -76,6 +77,23 @@ test('irys: CORS allows the auth headers only for allow-listed origins', async (
   const res = fakeRes(); await h({ method: 'OPTIONS', headers: { origin: 'https://saturn.example' } }, res);
   assert.match(res.headers['Access-Control-Allow-Headers'], /Authorization/); assert.equal(res.headers['Access-Control-Allow-Origin'], 'https://saturn.example');
   const bad = fakeRes(); await h({ method: 'POST', headers: { origin: 'https://evil.example', authorization: 'Bearer t' }, body: { dataUrl: goodPng } }, bad); assert.equal(bad.code, 403);
+});
+
+test('irys (monitor, the rollout default): older pages without credentials still upload; credentials, when sent, are still fully checked', async () => {
+  delete process.env.UPLOAD_AUTH_MODE;
+  const a = harness({ ok: true }); const r1 = fakeRes(); await a.h(req(), r1);
+  assert.equal(r1.code, 200); assert.equal(a.calls.upload, 1); assert.equal(a.calls.auth, 0);
+  const b = harness({ ok: false, status: 429, error: 'limit' }); const r2 = fakeRes(); await b.h(req({ authorization: 'Bearer t' }), r2);
+  assert.equal(r2.code, 429); assert.equal(b.calls.upload, 0, 'a request that presents credentials gets no monitor-mode leniency');
+  const c = harness({ ok: true }); const r3 = fakeRes(); await c.h(req({}, { dataUrl: 'data:image/svg+xml;base64,' + b64('<svg/>') }), r3);
+  assert.equal(r3.code, 415, 'content validation still applies without credentials');
+  process.env.UPLOAD_AUTH_MODE = 'enforce';
+});
+test('irys: UPLOAD_AUTH_MODE defaults to monitor and only the exact word enforce enables enforcement', async () => {
+  const { authMode } = await import('../api/irys-upload.js');
+  delete process.env.UPLOAD_AUTH_MODE; assert.equal(authMode(), 'monitor');
+  for (const [v, m] of [['enforce', 'enforce'], ['ENFORCE', 'enforce'], ['yes', 'monitor'], ['', 'monitor']]) { process.env.UPLOAD_AUTH_MODE = v; assert.equal(authMode(), m, v); }
+  process.env.UPLOAD_AUTH_MODE = 'enforce';
 });
 
 // ---------- main backend /api/upload-auth ----------

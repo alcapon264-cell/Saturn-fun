@@ -84,6 +84,11 @@ export function uploadLimited(req, now = Date.now(), max = 10) {
  * the main Saturn backend (POST /api/upload-auth): it verifies the Privy/Firebase token AND the live Saturn session, enforces bans, and meters a
  * per-user and a global daily quota atomically. This service holds no auth secrets; it only forwards the caller's own credential headers.
  * Fails CLOSED: if the backend cannot be reached the upload is refused and nothing is spent. */
+/* Staged rollout: UPLOAD_AUTH_MODE=monitor (default until the owner switches it) still fully verifies and meters every request that carries credentials,
+ * but lets a request with NO credentials through the previous hardened path (type allow-list, size caps, per-IP limit) and logs it, so cached older pages keep working.
+ * UPLOAD_AUTH_MODE=enforce rejects every request without valid credentials (401). */
+export const authMode = () => (String(process.env.UPLOAD_AUTH_MODE || "monitor").toLowerCase() === "enforce" ? "enforce" : "monitor");
+
 const AUTH_BACKEND = String(process.env.SATURN_AUTH_BACKEND_URL || "https://saturn-backend-gilt.vercel.app").replace(/\/+$/, "");
 
 export async function authorizeUpload(req, bytes, fetchImpl = fetch) {
@@ -135,9 +140,8 @@ export function createHandler({ authorize = authorizeUpload, upload = irysUpload
       // 1. cheap gates first: per-IP rate limit, then credentials must be present at all
       if (uploadLimited(req)) return res.status(429).json({ error: "Too many uploads. Try again in a minute." });
       const h = req.headers || {};
-      if (!/^Bearer \S+$/.test(String(h.authorization || "")) && !h["x-saturn-upload-ticket"]) {
-        return res.status(401).json({ error: "Sign in to upload." });
-      }
+      const hasCreds = /^Bearer \S+$/.test(String(h.authorization || "")) || !!h["x-saturn-upload-ticket"];
+      if (!hasCreds && authMode() === "enforce") return res.status(401).json({ error: "Sign in to upload." });
 
       // 2. content must be valid BEFORE any quota is spent
       const body = req.body || {};
@@ -147,7 +151,8 @@ export function createHandler({ authorize = authorizeUpload, upload = irysUpload
       if (!parsed.ok) return res.status(parsed.status).json({ error: parsed.error });
 
       // 3. identity + per-user / global quota, decided by the main backend
-      const a = await authorize(req, parsed.buffer.length);
+      if (!hasCreds) console.warn("irys-upload: unauthenticated upload allowed (UPLOAD_AUTH_MODE=monitor)");
+      const a = hasCreds ? await authorize(req, parsed.buffer.length) : { ok: true };
       if (!a.ok) return res.status(a.status).json({ error: a.error, ...(a.code ? { code: a.code } : {}) });
 
       // 4. only now is the funded Irys wallet used

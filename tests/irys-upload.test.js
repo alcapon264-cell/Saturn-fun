@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-process.env.SATURN_ALLOWED_ORIGINS = 'https://saturn.example';   // read once when the module loads
+process.env.SATURN_ALLOWED_ORIGINS = 'https://saturn.example'; process.env.UPLOAD_AUTH_MODE = 'enforce';   // read once when the module loads
 const { default: handler, validateUpload, uploadLimited } = await import('../api/irys-upload.js');
 
 const b64 = buf => Buffer.from(buf).toString('base64');
