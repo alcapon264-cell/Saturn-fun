@@ -35,6 +35,7 @@ const routes = {
   'evm-rpc': 'evmRpc',
   'evm-quote': 'evmQuote',
   'evm-market': 'evmMarket',
+  candles: 'candles',
   'lifi-quote': 'lifiQuote',
   'lifi-status': 'lifiStatus',
   'bnb-holders': 'bnbHolders',

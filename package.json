@@ -6,7 +6,7 @@
     "node": "22.x"
   },
   "scripts": {
-    "test": "node --test tests/backend.test.js tests/integration.test.js tests/identity.test.js tests/irys-upload.test.js tests/upload-auth.test.js tests/authz-two-account.test.js tests/privy.test.js tests/profiles.test.js tests/rpc.test.js tests/chat.test.js tests/settings.test.js tests/rewards.test.js tests/admin.test.js tests/community.test.js tests/chat-mutual.test.js tests/evm.test.js tests/evm-market.test.js tests/evm-holders.test.js tests/bnbHolders.test.js tests/lifi.test.js"
+    "test": "node --test tests/backend.test.js tests/integration.test.js tests/identity.test.js tests/irys-upload.test.js tests/upload-auth.test.js tests/authz-two-account.test.js tests/privy.test.js tests/profiles.test.js tests/rpc.test.js tests/chat.test.js tests/settings.test.js tests/rewards.test.js tests/admin.test.js tests/community.test.js tests/chat-mutual.test.js tests/evm.test.js tests/evm-market.test.js tests/evm-holders.test.js tests/bnbHolders.test.js tests/lifi.test.js tests/candles.test.js"
   },
   "dependencies": {
     "firebase-admin": "^12.7.0",
