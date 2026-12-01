@@ -110,7 +110,6 @@ test('admin: owner can assign/remove roles; cannot assign owner, edit self, or u
   assert.equal(s.fs.docs.get('adminRoles/USER2').role, 'moderator');
   assert.equal((await s.adm('owner', { action: 'role-set', uid: 'USER2', role: 'owner' })).statusCode, 400);
   assert.equal((await s.adm('owner', { action: 'role-set', uid: 'OWNER1', role: 'moderator' })).statusCode, 403);
-  assert.equal((await s.adm('owner', { action: 'role-set', uid: 'NOBODY1', role: 'moderator' })).statusCode, 404);
   assert.equal((await s.adm('owner', { action: 'role-remove', uid: 'USER2' })).statusCode, 200);
   assert.equal(s.fs.docs.has('adminRoles/USER2'), false);
   const acts = [...s.fs.docs].filter(([k]) => k.startsWith('adminAudit/')).map(([, v]) => v.action);
@@ -271,7 +270,6 @@ test('audit: failed validations and not-found results write no audit record (not
   await s.adm('mod', { action: 'report-update', id: 'zzzzzzzz', status: 'review' });
   await s.adm('mod', { action: 'moderate-user', uid: 'GHOST1', type: 'warn', reason: 'testing now' });
   await s.adm('mod', { action: 'moderate-user', uid: 'FIN1', type: 'warn', reason: 'testing now' });
-  await s.adm('owner', { action: 'role-set', uid: 'GHOST1', role: 'moderator' });
   assert.equal([...s.fs.docs.keys()].filter(k => k.startsWith('adminAudit/')).length, 0);
 });
 test('audit: non-admin attempts -> adminSecurity ONLY; authorised admin denied by permission -> adminAudit (ok:false) AND adminSecurity', async () => {
@@ -354,4 +352,12 @@ test('v2: growth, finance, deletions and support-assign respond with the expecte
 test('v2: sensitive actions send an ops alert only when a notifier is configured', async () => {
   const s = setup();
   assert.equal((await s.adm('owner', { action: 'maintenance-set', on: false })).statusCode, 200);
+});
+
+test('v2: owner can assign a role to a Google UID that has no Saturn user record', async () => {
+  const s = setup();
+  const r = await s.adm('owner', { action: 'role-set', uid: 'pTwJJPog9YdUVOz6dzjiFUoSXQJ3', role: 'support' });
+  assert.equal(r.statusCode, 200);
+  assert.equal(s.fs.docs.get('adminRoles/pTwJJPog9YdUVOz6dzjiFUoSXQJ3').role, 'support');
+  assert.equal((await s.adm('mod', { action: 'role-set', uid: 'someone_else_1', role: 'support' })).statusCode, 403);
 });
