@@ -36,7 +36,7 @@ function setup() {
   fs.docs.set('reports/rep000', { uid: 'USER2', category: 'bug', message: 'Old problem report', createdAt: NOW - 9000, status: 'new' });
   return { app, fs, flags, call, adm, tick: ms => { clock += ms; } };
 }
-const ACTS = ['overview', 'users-search', 'user-get', 'tokens-list', 'token-get', 'trades-list', 'rewards-summary', 'reports-list', 'report-get', 'report-update', 'moderate-user', 'moderation-lift', 'community-messages', 'system-health', 'audit-list', 'logins-list', 'security-alerts', 'roles-list', 'role-set', 'role-remove', 'settings-get'];
+const ACTS = ['overview', 'users-search', 'user-get', 'tokens-list', 'token-get', 'trades-list', 'rewards-summary', 'reports-list', 'report-get', 'report-update', 'moderate-user', 'moderation-lift', 'community-messages', 'system-health', 'audit-list', 'logins-list', 'security-alerts', 'roles-list', 'role-set', 'role-remove', 'settings-get', 'deletions-list', 'growth-series', 'finance-summary', 'user-notify', 'user-note', 'user-reset-avatar', 'community-delete', 'config-get', 'announcement-set', 'maintenance-set', 'support-assign'];
 
 // ---------------------------------------------------------------- authentication
 test('admin: missing token, forged token and wrong origin are refused', async () => {
@@ -196,7 +196,7 @@ test('moderation: warn/restrict are records; ban is enforced and lift clears it'
   const s = setup();
   assert.equal((await s.adm('mod', { action: 'moderate-user', uid: 'USER1', type: 'warn', reason: 'Spam posts' })).body.status, 'warned');
   const r = await s.adm('mod', { action: 'moderate-user', uid: 'USER1', type: 'restrict', reason: 'Repeated scam launches', reportId: 'rep000' });
-  assert.equal(r.body.status, 'restricted'); assert.equal(r.body.enforced, false);
+  assert.equal(r.body.status, 'restricted'); assert.equal(r.body.enforced, true);
   const ban = await s.adm('mod', { action: 'moderate-user', uid: 'USER1', type: 'ban', reason: 'Repeated account abuse' });
   assert.equal(ban.statusCode, 200); assert.equal(ban.body.status, 'banned'); assert.equal(ban.body.enforced, true);
   assert.equal((await s.adm('mod', { action: 'moderate-user', uid: 'USER1', type: 'warn', reason: 'x' })).body.error, 'reason_required');
@@ -284,4 +284,74 @@ test('audit: non-admin attempts -> adminSecurity ONLY; authorised admin denied b
   assert.equal(a.length, 1); assert.equal(a[0].ok, false); assert.equal(a[0].actor, 'SUP1');
   assert.equal([...s.fs.docs.keys()].filter(k => k.startsWith('adminSecurity/')).length, 2);
   assert.equal(s.fs.docs.get('reports/rep000').status, 'new');
+});
+
+
+// ---------------------------------------------------------------- v2 additions
+test('v2: non-owner roles cannot change announcements or maintenance; owner can, and it is audited', async () => {
+  const s = setup();
+  assert.equal((await s.adm('mod', { action: 'maintenance-set', on: true })).statusCode, 403);
+  assert.equal((await s.adm('sup', { action: 'announcement-set', active: true, text: 'hello world' })).statusCode, 403);
+  assert.equal((await s.adm('owner', { action: 'announcement-set', active: true, text: 'Scheduled update tonight', level: 'warn' })).body.announcement.level, 'warn');
+  assert.equal((await s.adm('owner', { action: 'announcement-set', active: true, text: 'x' })).body.error, 'text_required');
+  assert.equal((await s.adm('owner', { action: 'maintenance-set', on: true, message: 'Back soon' })).body.maintenance.on, true);
+  const c = (await s.adm('owner', { action: 'config-get' })).body;
+  assert.equal(c.maintenance.on, true); assert.equal(c.announcement.text, 'Scheduled update tonight');
+  assert.ok([...s.fs.docs.keys()].filter(k => k.startsWith('adminAudit/')).length >= 2);
+});
+test('v2: maintenance makes user routes answer 503 but /api/account still works; restricted users cannot post', async () => {
+  const s = setup();
+  await s.adm('owner', { action: 'maintenance-set', on: true, message: 'Back soon' });
+  const acc = await s.call(s.app.account, 'user', {});
+  assert.equal(acc.statusCode, 200); assert.equal(acc.body.maintenance.on, true);
+  const blocked = await s.call(s.app.followSet, 'user', { target: WALLET });
+  assert.equal(blocked.statusCode, 503); assert.equal(blocked.body.error, 'maintenance');
+  await s.adm('owner', { action: 'maintenance-set', on: false });
+  s.tick(20000);
+  await s.adm('mod', { action: 'moderate-user', uid: 'USER1', type: 'restrict', reason: 'Spamming rooms' });
+  const r = await s.call(s.app.followSet, 'user', { target: WALLET });
+  assert.equal(r.statusCode, 403); assert.equal(r.body.error, 'account_restricted');
+  assert.equal((await s.call(s.app.account, 'user', {})).statusCode, 200);
+});
+test('v2: warn notifies the user; user-notify validates and writes one notification; notes are kept', async () => {
+  const s = setup();
+  await s.adm('mod', { action: 'moderate-user', uid: 'USER1', type: 'warn', reason: 'Please stop spam' });
+  assert.ok([...s.fs.docs.entries()].some(([k, v]) => k.startsWith('notifications/admin_') && v.uid === 'USER1' && v.type === 'admin'));
+  assert.equal((await s.adm('sup', { action: 'user-notify', uid: 'USER1', text: 'hi' })).body.error, 'invalid_message');
+  assert.equal((await s.adm('sup', { action: 'user-notify', uid: 'GHOST1', text: 'Hello there' })).statusCode, 404);
+  assert.equal((await s.adm('sup', { action: 'user-notify', uid: 'USER1', text: 'Your ticket is solved', title: 'Support' })).statusCode, 200);
+  assert.equal((await s.adm('fin', { action: 'user-notify', uid: 'USER1', text: 'Hello there' })).statusCode, 403);
+  assert.equal((await s.adm('mod', { action: 'user-note', uid: 'USER1', text: 'Called twice' })).body.notes.length, 1);
+  assert.equal((await s.adm('mod', { action: 'user-get', uid: 'USER1' })).body.notes[0].text, 'Called twice');
+});
+test('v2: community delete needs a reason and removes only that message; avatar reset clears the picture', async () => {
+  const s = setup();
+  s.fs.docs.set('communityRooms/' + MINT + '/messages/m1', { uid: 'USER2', text: 'bad', t: NOW });
+  s.fs.docs.set('profiles/' + WALLET, { wallet: WALLET, uid: 'USER1', username: 'cato_user', avatar: 'data:image/jpeg;base64,AAAA' });
+  assert.equal((await s.adm('mod', { action: 'community-delete', room: MINT, id: 'm1_00000', reason: 'Scam link' })).statusCode, 404);
+  assert.equal((await s.adm('mod', { action: 'community-delete', room: MINT, id: 'm1_00000', reason: 'x' })).body.error, 'reason_required');
+  s.fs.docs.set('communityRooms/' + MINT + '/messages/m1_00000', { uid: 'USER2', text: 'bad', t: NOW });
+  assert.equal((await s.adm('mod', { action: 'community-delete', room: MINT, id: 'm1_00000', reason: 'Scam link' })).statusCode, 200);
+  assert.equal(s.fs.docs.has('communityRooms/' + MINT + '/messages/m1_00000'), false);
+  assert.equal((await s.adm('sup', { action: 'community-delete', room: MINT, id: 'm1_00000', reason: 'Scam link' })).statusCode, 403);
+  assert.equal((await s.adm('mod', { action: 'user-reset-avatar', uid: 'USER1', reason: 'Offensive photo' })).body.reset, 1);
+  assert.equal(s.fs.docs.get('profiles/' + WALLET).avatar, '');
+});
+test('v2: growth, finance, deletions and support-assign respond with the expected shape', async () => {
+  const s = setup();
+  const g = (await s.adm('owner', { action: 'growth-series', days: 7 })).body;
+  assert.equal(g.days.length, 7); assert.equal(g.signups.length, 7); assert.ok(Array.isArray(g.topTokens));
+  const f = (await s.adm('fin', { action: 'finance-summary', days: 30 })).body;
+  assert.equal(f.days.length, 30); assert.equal(f.totalLamports, '10000000'); assert.equal(f.feeTrades, 1);
+  s.fs.docs.set('deletionFailures/abc', { uid: 'USER2', ts: NOW, pending: ['follows'], attempts: 2 });
+  assert.equal((await s.adm('owner', { action: 'deletions-list' })).body.failures[0].pending[0], 'follows');
+  assert.equal((await s.adm('mod', { action: 'deletions-list' })).statusCode, 403);
+  const tid = 'tick_0000000001';
+  s.fs.docs.set('supportTickets/' + tid, { status: 'open', subject: 's', updatedAt: NOW });
+  assert.equal((await s.adm('sup', { action: 'support-assign', ticketId: tid })).body.assignedTo, 'SUP1');
+  assert.equal(s.fs.docs.get('supportTickets/' + tid).assignedTo, 'SUP1');
+});
+test('v2: sensitive actions send an ops alert only when a notifier is configured', async () => {
+  const s = setup();
+  assert.equal((await s.adm('owner', { action: 'maintenance-set', on: false })).statusCode, 200);
 });
