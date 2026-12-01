@@ -127,6 +127,19 @@ async function irysUpload(buffer, mime) {
   const privateKey = process.env.IRYS_SOLANA_PRIVATE_KEY;
   if (!privateKey) return null;
   const irys = await Uploader(Solana).withWallet(privateKey).withRpc("https://api.mainnet-beta.solana.com");
+  // Irys charges from its own balance, not from the wallet's SOL. If that balance cannot cover this upload, move a small amount of the
+  // wallet's SOL into it first (about 20 uploads' worth, at least 0.002 SOL), so topping up the wallet is all that is ever needed.
+  try {
+    const price = await irys.getPrice(buffer.length);
+    const bal = await irys.getLoadedBalance();
+    if (bal.lt(price)) {
+      const want = price.multipliedBy(20);
+      const min = irys.utils.toAtomic(0.002);
+      await irys.fund(want.gt(min) ? want : min);
+    }
+  } catch (e) {
+    console.error("Irys auto-fund failed:", e && e.message);
+  }
   const receipt = await irys.upload(buffer, { tags: [{ name: "Content-Type", value: mime }] });
   return receipt && receipt.id;
 }
