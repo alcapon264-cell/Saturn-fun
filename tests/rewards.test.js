@@ -52,6 +52,15 @@ test('launch registration requires a matching previously verified Saturn launch 
   assert.equal(saved.feeShareAuthorized, false);
 });
 
+test('a registered launch shows up in the wallet summary so the app stops asking to register it', async () => {
+  const s = setup(); await s.store.set('walletLinks/' + wallet, { uid:'u1' });
+  assert.deepEqual((await s.call({ action:'summary', wallet })).body.creator.tokens, []);
+  await s.store.set('events/' + sig, { type:'launch', wallet, mint, launchKind:'PUMP_LAUNCH' });
+  assert.equal((await s.call({ action:'register-launch', wallet, mint, sig, kind:'PUMP_LAUNCH' })).statusCode, 200);
+  const t = (await s.call({ action:'summary', wallet })).body.creator.tokens;
+  assert.equal(t.length, 1); assert.equal(t[0].mint, mint); assert.equal(t[0].earnedLamports, '0');
+});
+
 test('launch cannot be registered to a different wallet or mint', async () => {
   const s = setup(); await s.store.set('walletLinks/' + wallet, { uid:'u1' });
   await s.store.set('events/' + sig, { type:'trade', wallet, mint });
