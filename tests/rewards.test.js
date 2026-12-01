@@ -58,7 +58,7 @@ test('launch cannot be registered to a different wallet or mint', async () => {
   assert.equal((await s.call({ action:'register-launch', wallet, mint, sig })).statusCode, 403);
 });
 
-test('cashback is counted at 25% of VERIFIED treasury fees of this wallet only; payouts stay off', async () => {
+test('cashback (0.30% of trade = 30/130 of the verified fee) is counted from VERIFIED treasury fees of this wallet only; payouts stay off', async () => {
   const s = setup(); await s.store.set('walletLinks/' + wallet, { uid: 'u1' });
   const other = '22222222222222222222222222222222';
   await s.store.set('events/a1', { type: 'trade', sig: 'a1', wallet, solDelta: '-1000000000', treasuryLamportsDelta: '10000000', feeVerified: true });
@@ -68,17 +68,36 @@ test('cashback is counted at 25% of VERIFIED treasury fees of this wallet only; 
   await s.store.set('events/b1', { type: 'trade', sig: 'b1', wallet: other, solDelta: '-1000000000', treasuryLamportsDelta: '10000000', feeVerified: true }); // someone else
   const r = await s.call({ action: 'summary', wallet });
   assert.equal(r.statusCode, 200);
-  assert.equal(r.body.cashback.earned, '7500000'); // 25% of 30,000,000
+  assert.equal(r.body.cashback.earned, '6923076'); // 30,000,000 * 30/130
   assert.equal(r.body.cashback.trades, 2); assert.equal(r.body.cashback.volume, '3000000000');
   assert.equal(r.body.cashback.claimable, '0'); assert.equal(r.body.total.claimable, '0');
-  assert.equal(r.body.config.payoutsEnabled, false); assert.equal(r.body.config.cashbackBps, 2500);
+  assert.equal(r.body.config.payoutsEnabled, false); assert.equal(r.body.config.cashbackBps, 30); assert.equal(r.body.config.feeBps, 130); assert.equal(r.body.config.referralBps, 20);
   assert.equal(r.body.sources.traderCashback, 'accruing');
   assert.equal((await s.call({ action: 'claim', wallet, kind: 'cashback', key: 'a'.repeat(32) })).statusCode, 503);
 });
-test('cashback rate: default 25%, env override only within 0-50%', async () => {
-  const { cashbackBps, cashbackOf, cashbackFromEvents } = await import('../lib/cashback.js');
-  assert.equal(cashbackBps({}), 2500); assert.equal(cashbackBps({ SATURN_CASHBACK_BPS: '1000' }), 1000);
-  assert.equal(cashbackBps({ SATURN_CASHBACK_BPS: '9000' }), 2500); assert.equal(cashbackBps({ SATURN_CASHBACK_BPS: 'x' }), 2500);
-  assert.equal(cashbackOf('10000000', 2500), 2500000n); assert.equal(cashbackOf('-5', 2500), 0n); assert.equal(cashbackOf('bad', 2500), 0n);
-  assert.equal(cashbackFromEvents([], 2500).earned, '0');
+test('rates: 1.30% fee, 0.30% cashback, 0.20% referral; env overrides are bounded and never pay out the whole fee', async () => {
+  const { rates, cashbackBps, shareOf, cashbackFromEvents } = await import('../lib/cashback.js');
+  assert.deepEqual(rates({}), { feeBps: 130, cashbackBps: 30, referralBps: 20 });
+  assert.equal(cashbackBps({ SATURN_CASHBACK_BPS: '40' }), 40);
+  assert.deepEqual(rates({ SATURN_CASHBACK_BPS: '120', SATURN_REFERRAL_BPS: '20' }), { feeBps: 130, cashbackBps: 30, referralBps: 20 });
+  assert.equal(cashbackBps({ SATURN_CASHBACK_BPS: 'x' }), 30);
+  assert.equal(shareOf('13000000', 30, 130), 3000000n); assert.equal(shareOf('-5', 30, 130), 0n); assert.equal(shareOf('bad', 30, 130), 0n);
+  assert.equal(cashbackFromEvents([], rates({})).earned, '0');
+});
+test('referral: code is stable, can be applied once, not to yourself, and referrer earns 20/130 of fees after applying', async () => {
+  const s = setup(); await s.store.set('walletLinks/' + wallet, { uid: 'u1' });
+  const { codeFor } = await import('../lib/referrals.js');
+  const mine = (await s.call({ action: 'summary', wallet })).body.referral;
+  assert.equal(mine.available, true); assert.equal(mine.code, codeFor('u1', 8)); assert.equal(mine.referred, 0); assert.equal(mine.referredBy, false);
+  assert.equal((await s.call({ action: 'referral-apply', wallet, code: mine.code })).statusCode, 400); // self
+  assert.equal((await s.call({ action: 'referral-apply', wallet, code: 'ZZZZZZZZ' })).statusCode, 404);
+  assert.equal((await s.call({ action: 'referral-apply', wallet, code: 'bad' })).statusCode, 400);
+  const c2 = codeFor('u2', 8); await s.store.set('refCodes/' + c2, { uid: 'u2', wallet: '3'.repeat(32) });
+  assert.equal((await s.call({ action: 'referral-apply', wallet, code: c2.toLowerCase() })).statusCode, 200);
+  assert.equal((await s.call({ action: 'referral-apply', wallet, code: c2 })).statusCode, 409);
+  assert.equal((await s.call({ action: 'summary', wallet })).body.referral.referredBy, true);
+  // u2 refers u1: u1's later verified trades earn u2 20/130 of the fee
+  const { accrue, rates } = await import('../lib/cashback.js');
+  const ev = [{ type: 'trade', feeVerified: true, treasuryLamportsDelta: '13000000', solDelta: '-1000000000', blockTime: 2000 }, { type: 'trade', feeVerified: true, treasuryLamportsDelta: '13000000', solDelta: '-1000000000', blockTime: 500 }];
+  assert.equal(accrue(ev, rates({}), 'referral', 1000).earned, '2000000'); // the pre-referral trade is excluded
 });

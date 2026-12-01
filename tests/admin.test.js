@@ -140,10 +140,10 @@ test('admin: token list/detail, trades (incl. failed)', async () => {
   assert.equal((await s.adm('mod', { action: 'token-get', mint: 'bad' })).statusCode, 400);
   const t = (await s.adm('fin', { action: 'trades-list' })).body.trades; assert.deepEqual(t.map(x => x.status).sort(), ['confirmed', 'failed']);
 });
-test('admin: payouts are off; trader cashback is counted (25% of verified fees) and unpaid', async () => {
+test('admin: payouts are off; trader cashback is counted (30/130 of verified fees) and unpaid', async () => {
   const s = setup(); const r = (await s.adm('fin', { action: 'rewards-summary' })).body;
   assert.equal(r.payoutsEnabled, false); assert.equal(r.traderCashback.available, true);
-  assert.equal(r.traderCashback.rateBps, 2500); assert.equal(r.traderCashback.owedLamports, '2500000'); // 25% of the 10,000,000 fee in the fixture
+  assert.equal(r.traderCashback.rateBps, 30); assert.equal(r.traderCashback.owedLamports, '2307692'); assert.equal(r.traderCashback.referral.rateBps, 20); // 30/130 of the 10,000,000 fee in the fixture
   assert.equal(r.traderCashback.wallets, 1); assert.match(r.traderCashback.note, /nothing has been paid/);
 });
 test('admin: system health reports Firestore ok and unconfigured services honestly', async () => {
