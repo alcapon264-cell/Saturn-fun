@@ -110,3 +110,68 @@ test('referral: code is stable, can be applied once, not to yourself, and referr
   const ev = [{ type: 'trade', feeVerified: true, treasuryLamportsDelta: '13000000', solDelta: '-1000000000', blockTime: 2000 }, { type: 'trade', feeVerified: true, treasuryLamportsDelta: '13000000', solDelta: '-1000000000', blockTime: 500 }];
   assert.equal(accrue(ev, rates({}), 'referral', 1000).earned, '2000000'); // the pre-referral trade is excluded
 });
+
+// ---- cashback payouts ----
+function payoutSetup(over = {}) {
+  const fs = fakeFirestore(), store = makeStore(fs);
+  const sent = []; let bal = 5_000_000_000n, st = 'confirmed', failSend = false;
+  const payer = { address: 'T', async balance() { return bal; }, async prepare(to, lamports) { const signature = 'S' + sent.length + '-' + to.slice(0, 4); return { signature, async send() { if (failSend) throw new Error('x'); sent.push({ to, lamports }); } }; }, async status() { return st; } };
+  const app = createApp({ auth: { async verifyIdToken(t) { if (t !== 'good') throw Error('bad'); return { uid: 'u1', auth_time: 1 }; } }, store, rpc: {}, db: fs, payer, env: { SATURN_ALLOWED_ORIGINS: origin, ...over } });
+  const call = async body => { const res = { headers: {}, setHeader(k, v) { this.headers[k.toLowerCase()] = v; }, end(b) { this.body = b ? JSON.parse(b) : null; } };
+    await app.rewards({ method: 'POST', headers: { origin, authorization: 'Bearer good' }, body, query: {} }, res); return res; };
+  const addTrade = (n, fee) => store.set('events/ev' + n, { type: 'trade', wallet, feeVerified: true, treasuryLamportsDelta: String(fee), treasuryTokenDeltas: {}, solDelta: '-1', recordedAt: n });
+  return { fs, store, call, sent, addTrade, set: o => { if ('bal' in o) bal = o.bal; if ('st' in o) st = o.st; if ('failSend' in o) failSend = o.failSend; } };
+}
+const K = n => String(n).padStart(20, 'k');
+
+test('cashback: 0.30% of the fee paid is claimable and is sent once', async () => {
+  const s = payoutSetup(); await s.store.set('walletLinks/' + wallet, { uid: 'u1' });
+  // fee 130 bps -> cashback 30 bps = 30/130 of the fee. Fee of 13_000_000 lamports -> 3_000_000 cashback
+  await s.addTrade(1, 13_000_000);
+  const sum = (await s.call({ action: 'summary', wallet })).body;
+  assert.equal(sum.config.payoutsEnabled, true); assert.equal(sum.cashback.earned, '3000000'); assert.equal(sum.cashback.claimable, '3000000');
+  const c = await s.call({ action: 'claim', wallet, kind: 'cashback', key: K(1) });
+  assert.equal(c.statusCode, 200); assert.equal(c.body.claim.lamports, '3000000'); assert.equal(s.sent.length, 1); assert.equal(s.sent[0].to, wallet);
+  // same key again: no second payment
+  assert.equal((await s.call({ action: 'claim', wallet, kind: 'cashback', key: K(1) })).statusCode, 200); assert.equal(s.sent.length, 1);
+  // new key, nothing new earned
+  const again = await s.call({ action: 'claim', wallet, kind: 'cashback', key: K(2) });
+  assert.equal(again.statusCode, 400); assert.equal(again.body.error, 'nothing_to_claim'); assert.equal(s.sent.length, 1);
+  const after = (await s.call({ action: 'summary', wallet })).body.cashback;
+  assert.equal(after.claimed, '3000000'); assert.equal(after.claimable, '0');
+  // a new trade earns again, and only the new amount is paid
+  await s.addTrade(2, 13_000_000);
+  const c2 = await s.call({ action: 'claim', wallet, kind: 'cashback', key: K(3) });
+  assert.equal(c2.body.claim.lamports, '3000000'); assert.equal(s.sent.length, 2);
+});
+
+test('cashback: below the minimum, treasury short, failed send and daily cap never pay or lose balance', async () => {
+  const s = payoutSetup({ SATURN_CASHBACK_DAILY_CAP_LAMPORTS: '4000000' }); await s.store.set('walletLinks/' + wallet, { uid: 'u1' });
+  await s.addTrade(1, 1_000_000); // 230_769 cashback: below the 1_000_000 minimum
+  assert.equal((await s.call({ action: 'claim', wallet, kind: 'cashback', key: K(1) })).body.error, 'nothing_to_claim');
+  await s.addTrade(2, 13_000_000);
+  s.set({ bal: 5_000_000n });
+  assert.equal((await s.call({ action: 'claim', wallet, kind: 'cashback', key: K(2) })).body.error, 'treasury_insufficient');
+  s.set({ bal: 5_000_000_000n, failSend: true });
+  assert.equal((await s.call({ action: 'claim', wallet, kind: 'cashback', key: K(3) })).body.error, 'payout_unavailable');
+  assert.equal(s.sent.length, 0);
+  assert.equal((await s.store.get('cashbackLedger/' + wallet)).pending, null); // reservation released
+  s.set({ failSend: false });
+  const ok = await s.call({ action: 'claim', wallet, kind: 'cashback', key: K(4) });
+  assert.equal(ok.statusCode, 200); assert.equal(s.sent.length, 1);
+  await s.addTrade(3, 13_000_000); await s.addTrade(4, 13_000_000);
+  assert.equal((await s.call({ action: 'claim', wallet, kind: 'cashback', key: K(5) })).body.error, 'daily_cap_reached');
+});
+
+test('cashback: an unconfirmed payout blocks a second claim and is settled later', async () => {
+  const s = payoutSetup(); await s.store.set('walletLinks/' + wallet, { uid: 'u1' });
+  await s.addTrade(1, 13_000_000); await s.addTrade(2, 13_000_000);
+  s.set({ st: 'unknown' });
+  const c = await s.call({ action: 'claim', wallet, kind: 'cashback', key: K(1) });
+  assert.equal(c.statusCode, 202);
+  assert.equal((await s.call({ action: 'claim', wallet, kind: 'cashback', key: K(2) })).body.error, 'claim_in_progress');
+  assert.equal(s.sent.length, 1);
+  s.set({ st: 'confirmed' });
+  const sum = (await s.call({ action: 'summary', wallet })).body.cashback; // settles the pending payout
+  assert.equal(sum.claimed, '6000000'); assert.equal(sum.claimable, '0');
+});
