@@ -8,7 +8,7 @@ const BASE = 'https://api.blockvectra.com/v1/';
 /* Fixed free public endpoints, used only when the paid provider fails (bad key, quota, outage). Never taken from a request. Chain id is still verified by the registry. */
 const PUBLIC = Object.freeze({
   eth: 'https://ethereum-rpc.publicnode.com', base: 'https://base-rpc.publicnode.com', arb: 'https://arbitrum-one-rpc.publicnode.com',
-  bsc: 'https://bsc-rpc.publicnode.com', poly: 'https://polygon-bor-rpc.publicnode.com'
+  bsc: 'https://bsc-rpc.publicnode.com', poly: 'https://polygon-bor-rpc.publicnode.com', robinhood: 'https://rpc.mainnet.chain.robinhood.com'
 });
 
 export function createRpc({ apiKey, fetchImpl = globalThis.fetch, timeoutMs = 8000, baseUrl = BASE, metrics = null } = {}) {
