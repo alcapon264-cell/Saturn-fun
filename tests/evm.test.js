@@ -83,10 +83,10 @@ test('config verifies each chain id and never returns secrets or provider URLs',
 test('missing BlockVectra key leaves non-Polygon chains unavailable but Polygon can use its fixed fallback', async () => {
   const { evm } = mock({ BLOCKVECTRA_API_KEY: undefined });
   const result = await evm.config({ method: 'GET' });
-  for (const key of ['eth', 'base', 'arb', 'robinhood', 'bsc']) {
-    assert.equal(result.body.chains[key].rpc, false);
-    assert.equal(result.body.chains[key].reason, 'rpc_not_configured');
-  }
+  assert.equal(result.body.chains.robinhood.rpc, false);
+  assert.equal(result.body.chains.robinhood.reason, 'rpc_not_configured');
+  // eth/base/arb/bsc now try a free public endpoint when the paid key is missing; the answer must still pass the chain-id check
+  for (const key of ['eth', 'base', 'arb', 'bsc']) assert.notEqual(result.body.chains[key].reason, 'rpc_not_configured');
   assert.equal(result.body.chains.poly.rpc, true);
 });
 
