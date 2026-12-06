@@ -5,6 +5,11 @@ import { HASH_RE } from './abi.js';
 
 const ALLOW = new Set(['eth_chainId', 'eth_blockNumber', 'eth_call', 'eth_getCode', 'eth_getLogs']);
 const BASE = 'https://api.blockvectra.com/v1/';
+/* Fixed free public endpoints, used only when the paid provider fails (bad key, quota, outage). Never taken from a request. Chain id is still verified by the registry. */
+const PUBLIC = Object.freeze({
+  eth: 'https://ethereum-rpc.publicnode.com', base: 'https://base-rpc.publicnode.com', arb: 'https://arbitrum-one-rpc.publicnode.com',
+  bsc: 'https://bsc-rpc.publicnode.com', poly: 'https://polygon-bor-rpc.publicnode.com'
+});
 
 export function createRpc({ apiKey, fetchImpl = globalThis.fetch, timeoutMs = 8000, baseUrl = BASE, metrics = null } = {}) {
   let id = 0;
@@ -12,13 +17,22 @@ export function createRpc({ apiKey, fetchImpl = globalThis.fetch, timeoutMs = 80
     const cfg = CHAIN_CONFIG[chain];
     if (!cfg) throw new Error('unknown_chain');
     if (!apiKey) throw new Error('rpc_not_configured');
-    const ac = new AbortController(), t = setTimeout(() => ac.abort(), timeoutMs);
+    const send = async (url, headers) => {
+      const ac = new AbortController(), t = setTimeout(() => ac.abort(), timeoutMs);
+      try {
+        const r = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal: ac.signal });
+        if (!r.ok) throw new Error('rpc_http_' + r.status);
+        return await r.json();
+      } finally { clearTimeout(t); }
+    };
+    metrics?.inc('rpc_requests');
     try {
-      metrics?.inc('rpc_requests');
-      const r = await fetchImpl(baseUrl + cfg.slug, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': apiKey }, body: JSON.stringify(body), signal: ac.signal });
-      if (!r.ok) throw new Error('rpc_http_' + r.status);
-      return await r.json();
-    } catch (e) { metrics?.inc('rpc_errors'); throw e; } finally { clearTimeout(t); }
+      return await send(baseUrl + cfg.slug, { 'x-api-key': apiKey });
+    } catch (e) {
+      if (!PUBLIC[chain] || baseUrl !== BASE) { metrics?.inc('rpc_errors'); throw e; }
+      try { metrics?.inc('rpc_fallback'); return await send(PUBLIC[chain], {}); }
+      catch (e2) { metrics?.inc('rpc_errors'); throw e2; }
+    }
   }
   function check(method) { if (!ALLOW.has(method)) throw new Error('rpc_method_not_allowed'); }
   async function call(chain, method, params = []) {
