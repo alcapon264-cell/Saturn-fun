@@ -117,3 +117,17 @@ test('uploads: A\'s quota never reduces B\'s and A cannot spend B\'s upload tick
   assert.equal((await s.call(s.app.uploadAuth, 'ta', { action: 'consume', bytes: 100 })).statusCode, 429);
   assert.equal((await s.call(s.app.uploadAuth, 'tb', { action: 'consume', bytes: 100 })).statusCode, 200);
 });
+test('follow: EVM (0x) traders can be followed, listed and counted; stored lowercase', async () => {
+  const s = setup(); const X = '0xAbCdEf0123456789aBcDeF0123456789abcdef01', XL = X.toLowerCase();
+  const f = await s.call(s.app.followSet, 'ta', { from: WA, wallet: X, follow: true });
+  assert.equal(f.statusCode, 200); assert.equal(f.body.changed, true);
+  assert.ok(s.fs.docs.has('follows/' + WA + '_' + XL));
+  const l = await s.call(s.app.followList, 'ta', { wallet: WA, kind: 'following' });
+  assert.deepEqual(l.body.wallets, [XL]);
+  const c = await s.call(s.app.followCounts, 'ta', { wallet: X });
+  assert.equal(c.body.followers, 1);
+  const u = await s.call(s.app.followSet, 'ta', { from: WA, wallet: X, follow: false });
+  assert.equal(u.body.changed, true);
+  const bad = await s.call(s.app.followSet, 'ta', { from: WA, wallet: '0x123', follow: true });
+  assert.equal(bad.statusCode, 400);
+});
