@@ -30,6 +30,7 @@ const routes = {
   'profile-search': 'profileSearch',
   settings: 'settings',
   rpc: 'rpcProxy',
+  'hl-info': 'hlInfoProxy',
   rewards: 'rewards',
   'evm-config': 'evmConfig',
   'evm-rpc': 'evmRpc',
