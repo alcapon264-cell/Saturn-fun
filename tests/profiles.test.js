@@ -101,3 +101,10 @@ test('http: disallowed origin refused before anything runs; GET refused; rate li
 test('existing endpoints are untouched: createApp still exposes them and link-wallet conflict behaviour is unchanged', async () => {
   const s = setup(); for (const k of ['account', 'linkWallet', 'linkIdentity', 'events', 'owner', 'isOwner', 'profileSave', 'profileGet', 'profileSearch']) assert.equal(typeof s.app[k], 'function', k);
   const w = newWallet(); await linked(s, 'u1-token', 'U1', w); const m = linkMessage('U2', w.address, 1_700_000_000_000); assert.equal((await call(s.app.linkWallet, { token: 'u2-token', body: { wallet: w.address, message: m, signature: w.sign(m) } })).statusCode, 409); });
+
+test('evm: a valid 0x address is saved lowercase and returned; invalid is rejected', async () => {
+  const s = setup(), w = await linked(s, 'u1-token', 'U1'); const a = '0x' + 'aB'.repeat(20);
+  const r = await save(s, 'u1-token', w.address, { username: 'evmuser', evm: a });
+  assert.equal(r.statusCode, 200); assert.equal(r.body.profile.evm, a.toLowerCase());
+  const bad = await save(s, 'u1-token', w.address, { username: 'evmuser', evm: '0x123' });
+  assert.equal(bad.statusCode, 400); assert.equal(bad.body.field, 'evm'); });
