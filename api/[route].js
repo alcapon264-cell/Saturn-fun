@@ -39,6 +39,8 @@ const routes = {
   candles: 'candles',
   'lifi-quote': 'lifiQuote',
   'lifi-status': 'lifiStatus',
+  'swapkit-quote': 'swapkitQuote',
+  'swapkit-status': 'swapkitStatus',
   'bnb-holders': 'bnbHolders',
   'upload-auth': 'uploadAuth',
 };
