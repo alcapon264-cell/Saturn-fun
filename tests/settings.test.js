@@ -265,6 +265,11 @@ test('delete: wallets and on-chain data are never touched, and a partial failure
   assert.equal((await s.st('t1fresh', { action: 'delete-account', confirm: 'DELETE' }, { sid })).statusCode, 200, 'retry completes'); assert.equal(s.fs.docs.has('users/U1'), false);
   assert.ok(w1.address); // no code path exists that signs or sends anything on-chain; the module has no RPC dependency
 });
+test('delete: wipeWallet is refused untouched when the Privy wipe is not available', async () => {
+  const { s } = await populated(); const sid = (await s.st('t1fresh', { action: 'session-register' })).body.sessionId;
+  const r = await s.st('t1fresh', { action: 'delete-account', confirm: 'DELETE', wipeWallet: true }, { sid });
+  assert.equal(r.statusCode, 400); assert.equal(r.body.error, 'wallet_wipe_unavailable'); assert.equal(s.fs.docs.has('users/U1'), true); assert.deepEqual(s.deleted, []);
+});
 test('rate limits: delete, report and session registration are throttled per client', async () => {
   const s = setup(); const o = { fixedIp: '7.7.7.7' };
   const codes = []; for (let i = 0; i < 5; i++) codes.push((await s.st('t1', { action: 'delete-account', confirm: 'DELETE' }, o)).statusCode);
