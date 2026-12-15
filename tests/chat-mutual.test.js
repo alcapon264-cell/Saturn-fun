@@ -348,3 +348,41 @@ test('channels: owner posts, anyone can follow, followers only read, owner canno
   assert.equal((await s.call(s.app.chatGroupLeave, 'tb', { conversation: id })).statusCode, 200);
   assert.equal((await s.hist('tb', id)).statusCode, 404);
 });
+
+test('links: owner claims a unique name, others cannot take it, anyone can resolve and join by it', async () => {
+  const s = setup();
+  const call = (fn, t, b) => s.call(s.app[fn], t, b);
+  await s.follow('ta', WA, WB); await s.follow('tb', WB, WA);
+  const g = (await call('chatGroupCreate', 'ta', { name: 'Hub', wallets: [WB] })).body.conversation;
+  const ch = (await call('chatChannelCreate', 'ta', { name: 'Desk' })).body.conversation;
+  // validation
+  for (const slug of ['abc', 'has space', 'x'.repeat(33), 'bad-dash', '']) assert.equal((await call('chatLinkSet', 'ta', { conversation: g, slug })).statusCode, 400);
+  assert.equal((await call('chatLinkSet', null, { conversation: g, slug: 'trader_hub' })).statusCode, 401);
+  // owner claims; case is ignored
+  assert.equal((await call('chatLinkSet', 'ta', { conversation: g, slug: 'Trader_Hub' })).body.slug, 'trader_hub');
+  assert.equal((await call('chatGroupInfo', 'ta', { conversation: g })).body.slug, 'trader_hub');
+  // taken by another conversation
+  assert.equal((await call('chatLinkSet', 'ta', { conversation: ch, slug: 'trader_hub' })).statusCode, 409);
+  assert.equal((await call('chatLinkCheck', 'tc', { slug: 'trader_hub' })).body.available, false);
+  assert.equal((await call('chatLinkCheck', 'ta', { slug: 'trader_hub', conversation: g })).body.available, true);
+  assert.equal((await call('chatLinkCheck', 'tc', { slug: 'free_name' })).body.available, true);
+  assert.equal((await call('chatLinkCheck', 'tc', { slug: 'no' })).body.valid, false);
+  // only people who may edit can change it
+  assert.equal((await call('chatLinkSet', 'tb', { conversation: g, slug: 'other_name' })).statusCode, 403);
+  assert.equal((await call('chatLinkSet', 'tc', { conversation: g, slug: 'other_name' })).statusCode, 404);
+  // a stranger resolves and joins the group by the link
+  const r = (await call('chatLinkResolve', 'tc', { slug: 'trader_hub' })).body; assert.equal(r.conversation, g); assert.equal(r.kind, 'group'); assert.equal(r.member, false); assert.equal(r.count, 2);
+  assert.equal((await call('chatLinkJoin', 'tc', { slug: 'trader_hub' })).statusCode, 200);
+  assert.equal((await call('chatLinkJoin', 'tc', { slug: 'trader_hub' })).statusCode, 200); // idempotent
+  assert.equal((await call('chatGroupInfo', 'tc', { conversation: g })).body.count, 3);
+  assert.equal((await call('chatLinkResolve', 'tc', { slug: 'nothing_here' })).statusCode, 404);
+  // changing the name frees the old one
+  assert.equal((await call('chatLinkSet', 'ta', { conversation: g, slug: 'hub_two' })).statusCode, 200);
+  assert.equal((await call('chatLinkResolve', 'tc', { slug: 'trader_hub' })).statusCode, 404);
+  assert.equal((await call('chatLinkSet', 'ta', { conversation: ch, slug: 'trader_hub' })).statusCode, 200);
+  // channel link: resolves as a channel and joining makes a follower
+  const rc = (await call('chatLinkResolve', 'tb', { slug: 'trader_hub' })).body; assert.equal(rc.kind, 'channel'); assert.equal(rc.conversation, ch);
+  assert.equal((await call('chatLinkJoin', 'tb', { slug: 'trader_hub' })).body.kind, 'channel');
+  assert.equal((await call('chatChannelInfo', 'tb', { conversation: ch })).body.following, true);
+  assert.equal((await call('chatChannelInfo', 'tb', { conversation: ch })).body.slug, 'trader_hub');
+});
