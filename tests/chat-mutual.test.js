@@ -250,6 +250,17 @@ test('groups: created only with mutual follows, members chat, others cannot read
   assert.equal((await s.call(s.app.chatGroupInfo, 'ta', { conversation: id })).body.owner, true);
   // one-to-one conversation ids are not groups
   const dm = await s.open('ta', WB); assert.equal((await s.call(s.app.chatGroupInfo, 'ta', { conversation: dm.body.conversation })).statusCode, 404);
+  // owner adds a member (needs mutual follow), edits the name/photo; others cannot
+  await s.follow('ta', WA, WC); await s.follow('tc', WC, WA);
+  assert.equal((await s.call(s.app.chatGroupAdd, 'tb', { conversation: id, wallets: [WC] })).statusCode, 403);
+  assert.equal((await s.call(s.app.chatGroupEdit, 'tb', { conversation: id, name: 'Hax' })).statusCode, 403);
+  assert.equal((await s.call(s.app.chatGroupAdd, 'ta', { conversation: id, wallets: [] })).statusCode, 400);
+  assert.equal((await s.call(s.app.chatGroupAdd, 'ta', { conversation: id, wallets: [WC] })).body.added, 0); // already a member
+  assert.equal((await s.call(s.app.chatGroupEdit, 'ta', { conversation: id, name: 'Traders Pro' })).statusCode, 200);
+  const jpg = '/9j/' + Buffer.from('tiny').toString('base64');
+  assert.equal((await s.call(s.app.chatGroupEdit, 'ta', { conversation: id, photo: { d: jpg } })).statusCode, 200);
+  assert.equal((await s.call(s.app.chatGroupPhoto, 'tc', { conversation: id })).body.d, jpg);
+  const gi = (await s.call(s.app.chatGroupInfo, 'ta', { conversation: id })).body; assert.equal(gi.name, 'Traders Pro'); assert.equal(gi.photo, true);
   // leaving removes access; the owner leaving hands the group on
   assert.equal((await s.call(s.app.chatGroupLeave, 'ta', { conversation: id })).statusCode, 200);
   assert.equal((await s.hist('ta', id)).statusCode, 404); assert.equal((await s.send('ta', id, 'x')).statusCode, 404);
