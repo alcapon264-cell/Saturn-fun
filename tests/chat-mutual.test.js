@@ -209,3 +209,14 @@ test('pictures: stored apart, listed as size only, served only to members, valid
     assert.equal((await send('ta', bad)).statusCode, 400);
   assert.equal((await send('ta', { d, w: 8, h: 8 }, { text: 'both' })).statusCode, 400);
 });
+
+test('read receipts: opening history stamps the reader, the sender sees peerReadAt in history and list', async () => {
+  const s = setup(); const c = await s.mutual();
+  s.tick(1000); const r = await s.call(s.app.chatSend, 'ta', { conversation: c, cid: 'cid-r-' + Math.random().toString(36).slice(2, 10), text: 'hello' });
+  assert.equal(r.statusCode, 200);
+  assert.equal((await s.hist('ta', c)).body.peerReadAt, 0);
+  assert.equal((await s.list('ta')).body.items[0].peerReadAt, 0);
+  s.tick(5000); await s.hist('tb', c);
+  const h = (await s.hist('ta', c)).body; assert.ok(h.peerReadAt >= r.body.t);
+  assert.ok((await s.list('ta')).body.items[0].peerReadAt >= r.body.t);
+});
