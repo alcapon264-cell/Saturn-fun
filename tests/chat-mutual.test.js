@@ -309,6 +309,9 @@ test('channels: owner posts, anyone can follow, followers only read, owner canno
   info = await s.call(s.app.chatChannelInfo, 'tb', { conversation: id }); assert.equal(info.body.name, 'Signals Pro'); assert.equal(info.body.desc, 'New about'); assert.equal(info.body.posts, 1); assert.equal(info.body.photo, true);
   assert.equal((await s.call(s.app.chatChannelPhoto, 'tb', { conversation: id })).body.d, jp);
   assert.equal((await s.call(s.app.chatChannelPhoto, 'tc', { conversation: id })).statusCode, 200);
+  // only the owner sees who follows
+  assert.equal((await s.call(s.app.chatChannelFollowers, 'tb', { conversation: id })).statusCode, 403);
+  const fl = (await s.call(s.app.chatChannelFollowers, 'ta', { conversation: id })).body; assert.equal(fl.total, 1); assert.equal(fl.people[0].username, 'bob'); assert.equal(fl.next, null);
   // owner cannot leave, follower can
   assert.equal((await s.call(s.app.chatGroupLeave, 'ta', { conversation: id })).statusCode, 400);
   assert.equal((await s.call(s.app.chatGroupLeave, 'tb', { conversation: id })).statusCode, 200);

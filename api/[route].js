@@ -19,6 +19,7 @@ const routes = {
   'chat-group-add': 'chatGroupAdd',
   'chat-group-edit': 'chatGroupEdit',
   'chat-group-photo': 'chatGroupPhoto',
+  'chat-channel-followers': 'chatChannelFollowers',
   'chat-channel-edit': 'chatChannelEdit',
   'chat-channel-photo': 'chatChannelPhoto',
   'support-open': 'supportOpen',
