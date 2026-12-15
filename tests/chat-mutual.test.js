@@ -195,3 +195,17 @@ test('voice notes: stored apart from the message row, listed without audio, serv
     assert.equal((await send('ta', bad)).statusCode, 400);
   assert.equal((await send('ta', { d, mime: 'audio/webm', ms: 2000 }, { text: 'both' })).statusCode, 400);
 });
+
+test('pictures: stored apart, listed as size only, served only to members, validated', async () => {
+  const s = setup(); const c = await s.mutual(); const d = '/9j/' + Buffer.from('fake-jpeg-bytes').toString('base64');
+  const send = (t, image, extra = {}) => { s.tick(1000); return s.call(s.app.chatSend, t, { conversation: c, cid: 'cid-i-' + Math.random().toString(36).slice(2, 10), image, ...extra }); };
+  assert.equal((await send('ta', { d, w: 800, h: 600 })).statusCode, 200);
+  const h = (await s.hist('tb', c)).body.messages; assert.deepEqual(h[0].image, { w: 800, h: 600 }); assert.equal(JSON.stringify(h).includes(d), false);
+  assert.equal((await s.list('tb')).body.items[0].last.text, 'Photo');
+  const get = (t, id) => s.call(s.app.chatImage, t, { conversation: c, id });
+  const g = await get('tb', h[0].id); assert.equal(g.statusCode, 200); assert.equal(g.body.d, d);
+  assert.equal((await get('tc', h[0].id)).statusCode, 404); assert.equal((await get(null, h[0].id)).statusCode, 401);
+  for (const bad of [{ d: 'AAAA', w: 8, h: 8 }, { d, w: 0, h: 5 }, { d, w: 5000, h: 5 }, { d: '/9j/' + 'A'.repeat(700001), w: 8, h: 8 }, { d: 'x!', w: 8, h: 8 }])
+    assert.equal((await send('ta', bad)).statusCode, 400);
+  assert.equal((await send('ta', { d, w: 8, h: 8 }, { text: 'both' })).statusCode, 400);
+});

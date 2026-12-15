@@ -9,6 +9,7 @@ const routes = {
   'chat-read': 'chatRead',
   'chat-send': 'chatSend',
   'chat-voice': 'chatVoice',
+  'chat-image': 'chatImage',
   'support-open': 'supportOpen',
   'support-list': 'supportList',
   'support-history': 'supportHistory',
