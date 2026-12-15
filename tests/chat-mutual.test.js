@@ -261,6 +261,16 @@ test('groups: created only with mutual follows, members chat, others cannot read
   assert.equal((await s.call(s.app.chatGroupEdit, 'ta', { conversation: id, photo: { d: jpg } })).statusCode, 200);
   assert.equal((await s.call(s.app.chatGroupPhoto, 'tc', { conversation: id })).body.d, jpg);
   const gi = (await s.call(s.app.chatGroupInfo, 'ta', { conversation: id })).body; assert.equal(gi.name, 'Traders Pro'); assert.equal(gi.photo, true);
+  // group admins: remove permission only
+  assert.equal((await s.call(s.app.chatAdminSet, 'ta', { conversation: id, wallet: WB, perms: { remove: true, post: true } })).statusCode, 200);
+  assert.equal((await s.call(s.app.chatGroupEdit, 'tb', { conversation: id, name: 'X' })).statusCode, 403);
+  assert.equal((await s.call(s.app.chatGroupAdd, 'tb', { conversation: id, wallets: [WC] })).statusCode, 403);
+  assert.equal((await s.call(s.app.chatGroupInfo, 'tb', { conversation: id })).body.perms.remove, true);
+  assert.equal((await s.call(s.app.chatMemberRemove, 'tb', { conversation: id, wallet: WA })).statusCode, 400);
+  assert.equal((await s.call(s.app.chatMemberRemove, 'tb', { conversation: id, wallet: WC })).statusCode, 200);
+  assert.equal((await s.hist('tc', id)).statusCode, 404);
+  assert.equal((await s.call(s.app.chatGroupAdd, 'ta', { conversation: id, wallets: [WC] })).body.added, 1);
+  assert.equal((await s.call(s.app.chatAdminSet, 'ta', { conversation: id, wallet: WB, remove: true })).statusCode, 200);
   // leaving removes access; the owner leaving hands the group on
   assert.equal((await s.call(s.app.chatGroupLeave, 'ta', { conversation: id })).statusCode, 200);
   assert.equal((await s.hist('ta', id)).statusCode, 404); assert.equal((await s.send('ta', id, 'x')).statusCode, 404);
@@ -312,6 +322,25 @@ test('channels: owner posts, anyone can follow, followers only read, owner canno
   // only the owner sees who follows
   assert.equal((await s.call(s.app.chatChannelFollowers, 'tb', { conversation: id })).statusCode, 403);
   const fl = (await s.call(s.app.chatChannelFollowers, 'ta', { conversation: id })).body; assert.equal(fl.total, 1); assert.equal(fl.people[0].username, 'bob'); assert.equal(fl.next, null);
+  // admins: owner-only roles with permissions
+  assert.equal((await s.call(s.app.chatChannelJoin, 'tc', { conversation: id })).statusCode, 200);
+  assert.equal((await s.call(s.app.chatAdminSet, 'tb', { conversation: id, wallet: WC, perms: { post: true } })).statusCode, 403);
+  assert.equal((await s.call(s.app.chatMemberRemove, 'tb', { conversation: id, wallet: WC })).statusCode, 403);
+  assert.equal((await s.call(s.app.chatAdminSet, 'ta', { conversation: id, wallet: WB, perms: { post: true, remove: true, edit: false, junk: true } })).statusCode, 200);
+  assert.equal((await s.send('tb', id, 'admin post')).statusCode, 200);
+  assert.equal((await s.call(s.app.chatChannelEdit, 'tb', { conversation: id, name: 'Nope' })).statusCode, 403);
+  assert.equal((await s.hist('tb', id)).body.perms.post, true);
+  assert.equal((await s.call(s.app.chatChannelFollowers, 'tb', { conversation: id })).body.people.length, 1); // sees followers (not owner, not self)
+  assert.equal((await s.call(s.app.chatAdminList, 'ta', { conversation: id })).body.admins[0].perms.remove, true);
+  assert.equal((await s.call(s.app.chatMemberRemove, 'tb', { conversation: id, wallet: WA })).statusCode, 400); // never the owner
+  assert.equal((await s.call(s.app.chatMemberRemove, 'tb', { conversation: id, wallet: WC })).statusCode, 200);
+  assert.equal((await s.hist('tc', id)).statusCode, 404);
+  assert.equal((await s.call(s.app.chatAdminSet, 'ta', { conversation: id, wallet: WB, perms: { edit: true } })).statusCode, 200);
+  assert.equal((await s.call(s.app.chatChannelEdit, 'tb', { conversation: id, name: 'Admin edit' })).statusCode, 200);
+  assert.equal((await s.send('tb', id, 'again')).statusCode, 403);
+  assert.equal((await s.call(s.app.chatAdminSet, 'ta', { conversation: id, wallet: WB, remove: true })).statusCode, 200);
+  assert.equal((await s.call(s.app.chatChannelEdit, 'tb', { conversation: id, name: 'No more' })).statusCode, 403);
+  assert.equal((await s.call(s.app.chatChannelEdit, 'ta', { conversation: id, name: 'Signals Pro' })).statusCode, 200);
   // owner cannot leave, follower can
   assert.equal((await s.call(s.app.chatGroupLeave, 'ta', { conversation: id })).statusCode, 400);
   assert.equal((await s.call(s.app.chatGroupLeave, 'tb', { conversation: id })).statusCode, 200);
