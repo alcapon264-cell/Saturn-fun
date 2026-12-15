@@ -16,6 +16,8 @@ const routes = {
   'chat-channel-create': 'chatChannelCreate',
   'chat-channel-info': 'chatChannelInfo',
   'chat-channel-join': 'chatChannelJoin',
+  'chat-channel-edit': 'chatChannelEdit',
+  'chat-channel-photo': 'chatChannelPhoto',
   'support-open': 'supportOpen',
   'support-list': 'supportList',
   'support-history': 'supportHistory',

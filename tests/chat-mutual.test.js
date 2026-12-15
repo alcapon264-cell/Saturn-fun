@@ -287,6 +287,17 @@ test('channels: owner posts, anyone can follow, followers only read, owner canno
   await s.follow('ta', WA, WB); await s.follow('tb', WB, WA);
   const dm = await s.open('ta', WB); assert.equal((await s.call(s.app.chatChannelInfo, 'ta', { conversation: dm.body.conversation })).statusCode, 404);
   assert.equal((await s.call(s.app.chatGroupInfo, 'tb', { conversation: id })).statusCode, 404);
+  // edit: owner only; posts counter; photo
+  assert.equal((await s.call(s.app.chatChannelEdit, 'tb', { conversation: id, name: 'Hax' })).statusCode, 403);
+  assert.equal((await s.call(s.app.chatChannelEdit, 'ta', { conversation: id, name: '' })).statusCode, 400);
+  assert.equal((await s.call(s.app.chatChannelEdit, 'ta', { conversation: id })).statusCode, 400);
+  assert.equal((await s.call(s.app.chatChannelEdit, 'ta', { conversation: id, name: 'Signals Pro', desc: 'New about' })).statusCode, 200);
+  assert.equal((await s.call(s.app.chatChannelEdit, 'ta', { conversation: id, photo: { d: 'notjpeg' } })).statusCode, 400);
+  const jp = '/9j/' + Buffer.from('tiny').toString('base64');
+  assert.equal((await s.call(s.app.chatChannelEdit, 'ta', { conversation: id, photo: { d: jp } })).statusCode, 200);
+  info = await s.call(s.app.chatChannelInfo, 'tb', { conversation: id }); assert.equal(info.body.name, 'Signals Pro'); assert.equal(info.body.desc, 'New about'); assert.equal(info.body.posts, 1); assert.equal(info.body.photo, true);
+  assert.equal((await s.call(s.app.chatChannelPhoto, 'tb', { conversation: id })).body.d, jp);
+  assert.equal((await s.call(s.app.chatChannelPhoto, 'tc', { conversation: id })).statusCode, 200);
   // owner cannot leave, follower can
   assert.equal((await s.call(s.app.chatGroupLeave, 'ta', { conversation: id })).statusCode, 400);
   assert.equal((await s.call(s.app.chatGroupLeave, 'tb', { conversation: id })).statusCode, 200);
