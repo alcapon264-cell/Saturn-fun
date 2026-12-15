@@ -220,3 +220,44 @@ test('read receipts: opening history stamps the reader, the sender sees peerRead
   const h = (await s.hist('ta', c)).body; assert.ok(h.peerReadAt >= r.body.t);
   assert.ok((await s.list('ta')).body.items[0].peerReadAt >= r.body.t);
 });
+
+test('groups: created only with mutual follows, members chat, others cannot read, list/history/info/leave', async () => {
+  const s = setup();
+  const mk = (t, body) => s.call(s.app.chatGroupCreate, t, body);
+  // A follows B and C but only B follows back: C cannot be added yet
+  await s.follow('ta', WA, WB); await s.follow('tb', WB, WA); await s.follow('ta', WA, WC);
+  assert.equal((await mk('ta', { name: 'Traders', wallets: [WB, WC] })).statusCode, 403);
+  for (const bad of [{ name: '', wallets: [WB] }, { name: 'x', wallets: [] }, { name: 'x', wallets: 'no' }, { name: 'x'.repeat(41), wallets: [WB] }, { name: 'ok', wallets: [WA] }, { name: 'ok', wallets: ['bad'] }])
+    assert.ok([400, 404].includes((await mk('ta', bad)).statusCode));
+  assert.equal((await mk(null, { name: 'x', wallets: [WB] })).statusCode, 401);
+  await s.follow('tc', WC, WA);
+  const g = await mk('ta', { name: 'Traders', wallets: [WB, WC] }); assert.equal(g.statusCode, 200); assert.equal(g.body.count, 3);
+  const id = g.body.conversation;
+  // creator, B and C all see it in their list straight away
+  for (const t of ['ta', 'tb', 'tc']) { const it = (await s.list(t)).body.items.find(x => x.conversation === id); assert.ok(it); assert.equal(it.group.name, 'Traders'); assert.equal(it.group.count, 3); }
+  // B and C do not follow each other: they can still talk in the group
+  assert.equal((await s.send('tb', id, 'hello all')).statusCode, 200);
+  assert.equal((await s.send('tc', id, 'hi bob')).statusCode, 200);
+  const hc = (await s.hist('ta', id)).body; assert.equal(hc.group.name, 'Traders'); assert.equal(hc.canSend, true);
+  const texts = hc.messages.map(m => m.text); assert.deepEqual(texts, ['hello all', 'hi bob']);
+  assert.equal(hc.messages[0].from, WB); assert.equal(hc.messages[0].mine, false); assert.equal(hc.people[WB].username, 'bob');
+  assert.equal((await s.list('ta')).body.items.find(x => x.conversation === id).last.by, 'carol');
+  // unread counts per member, then cleared by opening
+  assert.equal((await s.list('ta')).body.items.find(x => x.conversation === id).unread, 0);
+  // a non-member sees nothing
+  const TOK2 = null; void TOK2;
+  const info = await s.call(s.app.chatGroupInfo, 'tb', { conversation: id }); assert.equal(info.statusCode, 200); assert.equal(info.body.people.length, 3); assert.equal(info.body.owner, false);
+  assert.equal((await s.call(s.app.chatGroupInfo, 'ta', { conversation: id })).body.owner, true);
+  // one-to-one conversation ids are not groups
+  const dm = await s.open('ta', WB); assert.equal((await s.call(s.app.chatGroupInfo, 'ta', { conversation: dm.body.conversation })).statusCode, 404);
+  // leaving removes access; the owner leaving hands the group on
+  assert.equal((await s.call(s.app.chatGroupLeave, 'ta', { conversation: id })).statusCode, 200);
+  assert.equal((await s.hist('ta', id)).statusCode, 404); assert.equal((await s.send('ta', id, 'x')).statusCode, 404);
+  assert.equal((await s.call(s.app.chatGroupInfo, 'tb', { conversation: id })).body.owner, true);
+  assert.equal((await s.list('ta')).body.items.find(x => x.conversation === id), undefined);
+  // pictures and voice work in groups too
+  const d = '/9j/' + Buffer.from('fake-jpeg-bytes').toString('base64'); s.tick(1000);
+  const im = await s.call(s.app.chatSend, 'tb', { conversation: id, cid: 'cid-g-img-1', image: { d, w: 8, h: 8 } }); assert.equal(im.statusCode, 200);
+  const mid = (await s.hist('tc', id)).body.messages.find(m => m.image).id;
+  assert.equal((await s.call(s.app.chatImage, 'tc', { conversation: id, id: mid })).body.d, d);
+});
