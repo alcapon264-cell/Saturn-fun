@@ -261,3 +261,34 @@ test('groups: created only with mutual follows, members chat, others cannot read
   const mid = (await s.hist('tc', id)).body.messages.find(m => m.image).id;
   assert.equal((await s.call(s.app.chatImage, 'tc', { conversation: id, id: mid })).body.d, d);
 });
+
+test('channels: owner posts, anyone can follow, followers only read, owner cannot leave', async () => {
+  const s = setup();
+  const mk = (t, body) => s.call(s.app.chatChannelCreate, t, body);
+  assert.equal((await mk(null, { name: 'x' })).statusCode, 401);
+  for (const bad of [{ name: '' }, { name: 'x'.repeat(41) }, {}]) assert.equal((await mk('ta', bad)).statusCode, 400);
+  const c = await mk('ta', { name: 'Saturn Signals', desc: 'Daily calls' }); assert.equal(c.statusCode, 200);
+  const id = c.body.conversation;
+  // public card works for non-followers (no follow needed), shows no member list
+  let info = await s.call(s.app.chatChannelInfo, 'tb', { conversation: id }); assert.equal(info.statusCode, 200);
+  assert.equal(info.body.following, false); assert.equal(info.body.count, 1); assert.equal(info.body.desc, 'Daily calls'); assert.equal(info.body.owner, false);
+  // non-followers cannot read or post
+  assert.equal((await s.hist('tb', id)).statusCode, 404); assert.equal((await s.send('tb', id, 'hi')).statusCode, 404);
+  // follow, then read; only the owner can post
+  assert.equal((await s.call(s.app.chatChannelJoin, 'tb', { conversation: id })).statusCode, 200);
+  assert.equal((await s.call(s.app.chatChannelJoin, 'tb', { conversation: id })).statusCode, 200); // idempotent
+  assert.equal((await s.call(s.app.chatChannelInfo, 'tb', { conversation: id })).body.count, 2);
+  assert.equal((await s.send('tb', id, 'spam')).statusCode, 403);
+  assert.equal((await s.send('ta', id, 'BTC long')).statusCode, 200);
+  const h = (await s.hist('tb', id)).body; assert.equal(h.canSend, false); assert.equal(h.channel.name, 'Saturn Signals'); assert.deepEqual(h.messages.map(m => m.text), ['BTC long']);
+  assert.equal((await s.hist('ta', id)).body.canSend, true);
+  const it = (await s.list('tb')).body.items.find(x => x.conversation === id); assert.ok(it); assert.equal(it.channel, true); assert.equal(it.unread, 0);
+  // groups are not channels, one-to-one ids are not channels
+  await s.follow('ta', WA, WB); await s.follow('tb', WB, WA);
+  const dm = await s.open('ta', WB); assert.equal((await s.call(s.app.chatChannelInfo, 'ta', { conversation: dm.body.conversation })).statusCode, 404);
+  assert.equal((await s.call(s.app.chatGroupInfo, 'tb', { conversation: id })).statusCode, 404);
+  // owner cannot leave, follower can
+  assert.equal((await s.call(s.app.chatGroupLeave, 'ta', { conversation: id })).statusCode, 400);
+  assert.equal((await s.call(s.app.chatGroupLeave, 'tb', { conversation: id })).statusCode, 200);
+  assert.equal((await s.hist('tb', id)).statusCode, 404);
+});
