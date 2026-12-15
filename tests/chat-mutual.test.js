@@ -261,6 +261,8 @@ test('groups: created only with mutual follows, members chat, others cannot read
   assert.equal((await s.call(s.app.chatGroupEdit, 'ta', { conversation: id, photo: { d: jpg } })).statusCode, 200);
   assert.equal((await s.call(s.app.chatGroupPhoto, 'tc', { conversation: id })).body.d, jpg);
   const gi = (await s.call(s.app.chatGroupInfo, 'ta', { conversation: id })).body; assert.equal(gi.name, 'Traders Pro'); assert.equal(gi.photo, true);
+  assert.equal((await s.call(s.app.chatGroupEdit, 'ta', { conversation: id, desc: 'Daily ideas' })).statusCode, 200);
+  assert.equal((await s.call(s.app.chatGroupInfo, 'tb', { conversation: id })).body.desc, 'Daily ideas');
   // group admins: remove permission only
   assert.equal((await s.call(s.app.chatAdminSet, 'ta', { conversation: id, wallet: WB, perms: { remove: true, post: true } })).statusCode, 200);
   assert.equal((await s.call(s.app.chatGroupEdit, 'tb', { conversation: id, name: 'X' })).statusCode, 403);
