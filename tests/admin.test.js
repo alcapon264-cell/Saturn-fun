@@ -363,3 +363,19 @@ test('v2: owner can assign a role to a Google UID that has no Saturn user record
   assert.equal(s.fs.docs.get('adminRoles/pTwJJPog9YdUVOz6dzjiFUoSXQJ3').role, 'support');
   assert.equal((await s.adm('mod', { action: 'role-set', uid: 'someone_else_1', role: 'support' })).statusCode, 403);
 });
+
+test('status-board: lists services, reminders add/remove, mute, owner-only writes', async () => {
+  const s = setup();
+  const r = await s.adm('owner', { action: 'status-board' });
+  assert.equal(r.statusCode, 200); assert.ok(Array.isArray(r.body.items)); assert.ok(r.body.items.find(i => i.id === 'privy'));
+  assert.equal(r.body.items.find(i => i.id === 'privy').status, 'down'); // test env has no Privy settings
+  const add = await s.adm('owner', { action: 'reminder-add', name: 'Domain', date: '2023-11-20' });
+  assert.equal(add.statusCode, 200);
+  const r2 = await s.adm('owner', { action: 'status-board' });
+  const rem = r2.body.items.find(i => i.id === 'rem_' + add.body.id); assert.ok(rem); assert.ok(['expiring', 'down'].includes(rem.status));
+  assert.equal((await s.adm('mod', { action: 'reminder-add', name: 'X', date: '2030-01-01' })).statusCode, 403);
+  assert.equal((await s.adm('owner', { action: 'reminder-add', name: 'X', date: 'nope' })).statusCode, 400);
+  await s.adm('owner', { action: 'status-mute', id: 'privy', hours: 24 });
+  const r3 = await s.adm('owner', { action: 'status-board' }); assert.equal(r3.body.items.find(i => i.id === 'privy').muted, true);
+  assert.equal((await s.adm('owner', { action: 'reminder-remove', id: add.body.id })).statusCode, 200);
+});
