@@ -182,3 +182,16 @@ test('privacy: messages never appear in profile, follow or community endpoints',
   const out = [await s.call(s.app.followList, 'tc', { wallet: WA, kind: 'followers' }), await s.call(s.app.notificationsList, 'tc', {}), await s.call(s.app.notificationsList, 'tb', {})];
   for (const r of out) assert.ok(!JSON.stringify(r.body).includes('TOP-SECRET-TEXT'));
 });
+test('voice notes: stored apart from the message row, listed without audio, served only to members, validated', async () => {
+  const s = setup(); const c = await s.mutual(); const d = Buffer.from('fake-opus-audio-bytes').toString('base64');
+  const send = (t, voice, extra = {}) => { s.tick(1000); return s.call(s.app.chatSend, t, { conversation: c, cid: 'cid-v-' + Math.random().toString(36).slice(2, 10), voice, ...extra }); };
+  const ok = await send('ta', { d, mime: 'audio/webm;codecs=opus', ms: 3200 }); assert.equal(ok.statusCode, 200);
+  const h = (await s.hist('tb', c)).body.messages; assert.equal(h.length, 1); assert.deepEqual(h[0].voice, { ms: 3200 }); assert.equal(h[0].text, ''); assert.equal(JSON.stringify(h).includes(d), false);
+  assert.equal((await s.list('tb')).body.items[0].last.text, 'Voice message');
+  const get = (t, id) => s.call(s.app.chatVoice, t, { conversation: c, id });
+  const g = await get('tb', h[0].id); assert.equal(g.statusCode, 200); assert.equal(g.body.d, d); assert.equal(g.body.mime, 'audio/webm');
+  assert.equal((await get('tc', h[0].id)).statusCode, 404); assert.equal((await get('tb', 'nope')).statusCode, 400); assert.equal((await get(null, h[0].id)).statusCode, 401);
+  for (const bad of [{ d, mime: 'audio/webm', ms: 100 }, { d, mime: 'text/html', ms: 2000 }, { d: 'not base64!', mime: 'audio/webm', ms: 2000 }, { d: 'A'.repeat(260001), mime: 'audio/webm', ms: 2000 }, { d, mime: 'audio/webm', ms: 99000 }])
+    assert.equal((await send('ta', bad)).statusCode, 400);
+  assert.equal((await send('ta', { d, mime: 'audio/webm', ms: 2000 }, { text: 'both' })).statusCode, 400);
+});
