@@ -129,6 +129,17 @@ test('tokens are independent; EVM addresses are case-insensitive; Solana mints a
   assert.notEqual(athKey('solana', SOL_MINT), athKey('solana', SOL_MINT.toLowerCase()));
 });
 
+test('peek: stored value from the database only, never an upstream call', async () => {
+  const fs = fakeFirestore(), clock = { t: NOW };
+  const g = fakeGt({ pools: { [SOL_MINT.toLowerCase()]: [AMM] }, highs: { [AMM]: [9] } });
+  const eng = createAth({ db: fs, now: () => clock.t, fetchImpl: g.fetchImpl });
+  const miss = await eng.get('solana', SOL_MINT, null, false, true);
+  assert.equal(miss.status, 404); assert.equal(g.calls.length, 0);
+  await eng.get('solana', SOL_MINT); const n = g.calls.length;
+  const hit = await eng.get('solana', SOL_MINT, null, false, true);
+  assert.equal(hit.body.athUsd, 9); assert.equal(g.calls.length, n);
+});
+
 test('no history and no upstream: 502/404, never a made-up number', async () => {
   const fs = fakeFirestore(), clock = { t: NOW };
   assert.equal((await mkEngine(fs, { down: true, pools: {}, highs: {} }, clock).get('solana', SOL_MINT)).status, 502);
