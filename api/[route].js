@@ -61,6 +61,7 @@ const routes = {
   'evm-quote': 'evmQuote',
   'evm-market': 'evmMarket',
   candles: 'candles',
+  ath: 'ath',
   'lifi-quote': 'lifiQuote',
   'lifi-status': 'lifiStatus',
   'swapkit-quote': 'swapkitQuote',

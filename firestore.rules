@@ -49,6 +49,8 @@ service cloud.firestore {
     match /adminSecurity/{id} { allow read, write: if false; }
     match /moderation/{id} { allow read, write: if false; }
     match /rewardsLaunches/{id} { allow read, write: if false; }
+    // All-time highs (lib/ath.js): written only by the server, read through GET /api/ath.
+    match /athRecords/{id} { allow read, write: if false; }
 
     // Deny everything else.
     match /{document=**} {
