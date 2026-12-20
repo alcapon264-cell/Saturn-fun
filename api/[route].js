@@ -35,6 +35,7 @@ const routes = {
   'support-send': 'supportSend',
   'community-post': 'communityPost',
   'community-delete': 'communityDelete',
+  'community-latest': 'communityLatest',
   events: 'events',
   'follow-counts': 'followCounts',
   'follow-list': 'followList',

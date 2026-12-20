@@ -70,3 +70,18 @@ test('community does not attach a wallet when the account has multiple linked wa
  const r=await svc.post(req,{room:ROOM,cid:'cid_abcdefgh',text:'hello'});
  assert.equal(r.status,200); assert.equal(r.body.by,'Trader');
 });
+
+test('latest returns the newest text message per room in one call, never images, ignores bad rooms',async()=>{
+ const rows={[ROOM]:[{t:5,text:'old',by:'A'},{t:9,text:'new one',by:'Zach',wallet:WALLET,img:'data:image/jpeg;base64,AAAA'}]};
+ const db={collection:()=>({doc:room=>({collection:()=>{let ord=false,lim=9;const q={orderBy(){ord=true;return q},limit(n){lim=n;return q},async get(){const a=(rows[room]||[]).slice().sort((x,y)=>y.t-x.t).slice(0,lim);return{docs:a.map((v,i)=>({id:'id'+v.t,data:()=>v}))}}};return q}})})};
+ const svc=createCommunity({db,verify:async()=>null,now:()=>1000});
+ const r=await svc.latest({rooms:[ROOM,'bad room',EVM_ROOM,ROOM]});
+ assert.equal(r.status,200);
+ assert.deepEqual(Object.keys(r.body.items),[ROOM]);
+ assert.equal(r.body.items[ROOM].text,'new one');
+ assert.equal(r.body.items[ROOM].by,'Zach');
+ assert.equal(r.body.items[ROOM].wallet,WALLET);
+ assert.equal('img' in r.body.items[ROOM],false);
+ const bad=await svc.latest({rooms:['nope']});
+ assert.equal(bad.status,400);
+});
