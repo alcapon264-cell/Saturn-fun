@@ -399,3 +399,14 @@ test('presence: typing shows for the peer for 6 s, last seen is stored, outsider
   const c1 = await S.call(S.app.chatPresence, 'tc', { conversation: conv });
   assert.equal(c1.body.ok, false);
 });
+
+test('presence list: peer online + typing visible in the inbox, stranger sees nothing', async () => {
+  const S = setup(); const conv = await S.mutual();
+  await S.send('ta', conv, 'hi');
+  await S.call(S.app.chatPresence, 'ta', { conversation: conv, typing: true });
+  const l = await S.call(S.app.chatPresenceList, 'tb', {});
+  assert.equal(l.body.ok, true); assert.equal(l.body.items.length, 1);
+  assert.equal(l.body.items[0].typing, true); assert.ok(l.body.items[0].seen > 0);
+  const c = await S.call(S.app.chatPresenceList, 'tc', {});
+  assert.equal(c.body.items.length, 0);
+});
