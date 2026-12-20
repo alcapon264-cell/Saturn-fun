@@ -140,6 +140,16 @@ test('peek: stored value from the database only, never an upstream call', async 
   assert.equal(hit.body.athUsd, 9); assert.equal(g.calls.length, n);
 });
 
+test('database refusing (quota exhausted / hanging): answers in seconds from candles, never hangs', async () => {
+  const hang = () => new Promise(() => {});
+  const db = { doc: () => ({ get: hang }), runTransaction: hang };
+  const g = fakeGt({ pools: { [SOL_MINT.toLowerCase()]: [AMM] }, highs: { [AMM]: [33] } });
+  const eng = createAth({ db, now: () => Date.now(), fetchImpl: g.fetchImpl });
+  const t0 = Date.now(); const r = await eng.get('solana', SOL_MINT, null, true);
+  assert.equal(r.body.athUsd, 33); assert.ok(Date.now() - t0 < 8000, 'took ' + (Date.now() - t0));
+  const t1 = Date.now(); const r2 = await eng.get('solana', SOL_MINT); assert.equal(r2.body.athUsd, 33); assert.ok(Date.now() - t1 < 200, 'db skipped while down');
+});
+
 test('no history and no upstream: 502/404, never a made-up number', async () => {
   const fs = fakeFirestore(), clock = { t: NOW };
   assert.equal((await mkEngine(fs, { down: true, pools: {}, highs: {} }, clock).get('solana', SOL_MINT)).status, 502);
