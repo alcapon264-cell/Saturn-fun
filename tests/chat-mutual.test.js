@@ -410,3 +410,13 @@ test('presence list: peer online + typing visible in the inbox, stranger sees no
   const c = await S.call(S.app.chatPresenceList, 'tc', {});
   assert.equal(c.body.items.length, 0);
 });
+
+test('presence: recording a voice note shows for the peer', async () => {
+  const S = setup(); const conv = await S.mutual();
+  await S.call(S.app.chatPresence, 'ta', { conversation: conv, rec: true });
+  const b1 = await S.call(S.app.chatPresence, 'tb', { conversation: conv });
+  assert.equal(b1.body.peers[0].rec, true);
+  await S.call(S.app.chatPresence, 'ta', { conversation: conv, rec: false });
+  const b2 = await S.call(S.app.chatPresence, 'tb', { conversation: conv });
+  assert.equal(b2.body.peers[0].rec, false);
+});
