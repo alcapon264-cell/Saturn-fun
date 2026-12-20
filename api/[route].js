@@ -7,6 +7,7 @@ const routes = {
   'chat-list': 'chatList',
   'chat-open': 'chatOpen',
   'chat-read': 'chatRead',
+  'chat-presence': 'chatPresence',
   'chat-send': 'chatSend',
   'chat-voice': 'chatVoice',
   'chat-image': 'chatImage',

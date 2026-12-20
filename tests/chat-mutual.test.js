@@ -386,3 +386,16 @@ test('links: owner claims a unique name, others cannot take it, anyone can resol
   assert.equal((await call('chatChannelInfo', 'tb', { conversation: ch })).body.following, true);
   assert.equal((await call('chatChannelInfo', 'tb', { conversation: ch })).body.slug, 'trader_hub');
 });
+
+test('presence: typing shows for the peer for 6 s, last seen is stored, outsiders get nothing', async () => {
+  const S = setup(); const conv = await S.mutual();
+  const a1 = await S.call(S.app.chatPresence, 'ta', { conversation: conv, typing: true });
+  assert.equal(a1.statusCode ?? 200, 200); assert.equal(a1.body.ok, true);
+  const b1 = await S.call(S.app.chatPresence, 'tb', { conversation: conv });
+  assert.equal(b1.body.peers[0].typing, true); assert.ok(b1.body.peers[0].seen > 0);
+  S.tick(7000);
+  const b2 = await S.call(S.app.chatPresence, 'tb', { conversation: conv });
+  assert.equal(b2.body.peers[0].typing, false);
+  const c1 = await S.call(S.app.chatPresence, 'tc', { conversation: conv });
+  assert.equal(c1.body.ok, false);
+});
