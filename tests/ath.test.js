@@ -87,6 +87,19 @@ test('pool migration: the pre-migration bonding-curve high is kept', async () =>
   assert.equal(r.body.athUsd, 300); assert.deepEqual(r.body.pools.sort(), [AMM, CURVE].sort());
 });
 
+test('the oldest pool is checked even when it is not among the deepest pools', async () => {
+  const fs = fakeFirestore(), clock = { t: NOW };
+  const tok = SOL_MINT.toLowerCase(), OLD = 'OldPoo13333333333333333333333333333333333';
+  const deep = ['Deep1Poo1111111111111111111111111111111111', 'Deep2Poo1111111111111111111111111111111111', 'Deep3Poo1111111111111111111111111111111111'];
+  const market = { pools: { [tok]: [...deep, OLD] }, highs: { [deep[0]]: [50], [deep[1]]: [40], [deep[2]]: [30], [OLD]: [290, 100] } };
+  const g = fakeGt(market), f0 = g.fetchImpl;
+  // give the fake pool list creation dates: OLD is the oldest
+  const fetchImpl = async url => { const r = await f0(url); if (!/tokens\/[^/]+\/pools/.test(url)) return r; const j = await r.json();
+    j.data.forEach((p, i) => { p.attributes.pool_created_at = p.attributes.address === OLD ? '2021-01-01T00:00:00Z' : '2026-12-0' + (i + 1) + 'T00:00:00Z'; }); return { ok: true, json: async () => j }; };
+  const r = await createAth({ db: fs, now: () => clock.t, fetchImpl }).get('solana', SOL_MINT);
+  assert.equal(r.body.athUsd, 290);
+});
+
 test('concurrent requests: one upstream check, highest value wins', async () => {
   const fs = fakeFirestore(), clock = { t: NOW };
   const market = { pools: { [SOL_MINT.toLowerCase()]: [AMM] }, highs: { [AMM]: [77] } };
