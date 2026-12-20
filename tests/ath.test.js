@@ -52,7 +52,7 @@ test('required scenario table: ATH never falls, survives refresh, backend restar
   const market = { pools: { [SOL_MINT.toLowerCase()]: [AMM] }, highs: { [AMM]: [] } };
   // Each step the upstream history is deliberately cut down to ONLY the latest price (worst case: incomplete history),
   // so the result can only stay at the old high if the stored ATH is what holds it.
-  const step = async (price, engine) => { market.highs[AMM] = [price]; clock.t += 61_000; return (await engine.get('solana', SOL_MINT)).body.athUsd; };
+  const step = async (price, engine) => { market.highs[AMM] = [price]; clock.t += 61_000; return (await engine.get('solana', SOL_MINT, null, true)).body.athUsd; };
   let eng = mkEngine(fs, market, clock);
   const seen = [];
   for (const price of [100, 80, 40, 95, 105, 90]) seen.push(await step(price, eng));
@@ -60,12 +60,15 @@ test('required scenario table: ATH never falls, survives refresh, backend restar
 
   // "refresh the page": a new request, same server
   clock.t += 61_000; assert.equal((await eng.get('solana', SOL_MINT)).body.athUsd, 105);
+  // fast path: a stored ATH comes straight from the database with no upstream call at all
+  { const g = fakeGt({ down: true, pools: {}, highs: {} }); const fast = await createAth({ db: fs, now: () => clock.t, fetchImpl: g.fetchImpl }).get('solana', SOL_MINT);
+    assert.equal(fast.body.athUsd, 105); assert.equal(fast.body.cached, true); assert.equal(g.calls.length, 0); }
   // "restart backend": brand-new engine (empty memory), same database
   eng = mkEngine(fs, market, clock);
   assert.equal((await eng.get('solana', SOL_MINT)).body.athUsd, 105);
   // "reconnect WebSocket" / network outage: upstream down -> stored value, flagged stale, never lower, never invented
   market.down = true; clock.t += 61_000;
-  const down = await mkEngine(fs, market, clock).get('solana', SOL_MINT);
+  const down = await mkEngine(fs, market, clock).get('solana', SOL_MINT, null, true);
   assert.equal(down.body.athUsd, 105); assert.equal(down.body.stale, true);
 });
 
@@ -74,9 +77,9 @@ test('DB written only when the high rises', async () => {
   const market = { pools: { [SOL_MINT.toLowerCase()]: [AMM] }, highs: { [AMM]: [100] } };
   const eng = mkEngine(fs, market, clock);
   await eng.get('solana', SOL_MINT); const w1 = fs.docs.get(athKey('solana', SOL_MINT)).updatedAt;
-  clock.t += 61_000; market.highs[AMM] = [90]; await eng.get('solana', SOL_MINT);
+  clock.t += 61_000; market.highs[AMM] = [90]; await eng.get('solana', SOL_MINT, null, true);
   assert.equal(fs.docs.get(athKey('solana', SOL_MINT)).updatedAt, w1, 'no write for a lower high');
-  clock.t += 61_000; market.highs[AMM] = [120]; await eng.get('solana', SOL_MINT);
+  clock.t += 61_000; market.highs[AMM] = [120]; await eng.get('solana', SOL_MINT, null, true);
   assert.equal(fs.docs.get(athKey('solana', SOL_MINT)).athUsd, 120);
 });
 
@@ -109,7 +112,7 @@ test('concurrent requests: one upstream check, highest value wins', async () => 
   // two different engines (two serverless instances) racing different highs: the transaction keeps the max
   const a = createAth({ db: fs, now: () => clock.t + 1e6, fetchImpl: fakeGt({ pools: market.pools, highs: { [AMM]: [500] } }).fetchImpl });
   const b = createAth({ db: fs, now: () => clock.t + 1e6, fetchImpl: fakeGt({ pools: market.pools, highs: { [AMM]: [300] } }).fetchImpl });
-  await Promise.all([a.get('solana', SOL_MINT), b.get('solana', SOL_MINT)]);
+  await Promise.all([a.get('solana', SOL_MINT, null, true), b.get('solana', SOL_MINT, null, true)]);
   assert.equal(fs.docs.get(athKey('solana', SOL_MINT)).athUsd, 500);
 });
 
