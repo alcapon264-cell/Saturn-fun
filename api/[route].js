@@ -39,6 +39,7 @@ const routes = {
   'support-list': 'supportList',
   'support-history': 'supportHistory',
   'support-send': 'supportSend',
+  'support-ai': 'supportAi',
   'community-post': 'communityPost',
   'community-delete': 'communityDelete',
   'community-latest': 'communityLatest',
