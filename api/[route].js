@@ -2,6 +2,7 @@ import { getApp } from '../lib/deps.js';
 
 const routes = {
   'app-config': 'appConfigRoute',
+  'vault-tick': 'vaultTick',
   activity: 'activity',
   'push-subscribe': 'pushSubscribe',
   account: 'account',

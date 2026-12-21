@@ -1,0 +1,5 @@
+{
+  "crons": [
+    { "path": "/api/vault-tick", "schedule": "17 3 * * *" }
+  ]
+}
