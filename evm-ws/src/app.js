@@ -35,7 +35,7 @@ export async function loadCatalog(fetchImpl, apiKey) {
 
 export function createApp({ env = process.env, WebSocketImpl, WebSocketServer, fetchImpl = globalThis.fetch, now = Date.now, catalog = null, engineOpts = {}, hubLimits = {}, log = console.log } = {}) {
   const API_KEY = env.BLOCKVECTRA_API_KEY;
-  const ORIGINS = new Set(String(env.ALLOWED_ORIGINS || '').split(',').map(x => x.trim()).filter(Boolean));
+  const ORIGINS = new Set(String((env.ALLOWED_ORIGINS || '') + ',' + (env.ALLOWED_ORIGINS_EXTRA || '')).split(',').map(x => x.trim()).filter(Boolean)); // extra sites (e.g. satn.xyz)
   const num = (v, d) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : d; };
   const metrics = createMetrics();
   const rpc = createRpc({ apiKey: API_KEY, fetchImpl, metrics });
