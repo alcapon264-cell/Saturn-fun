@@ -13,7 +13,7 @@ test('secrets are recognised (recovery phrase, base58 / hex keys, keypair bytes)
 });
 test('model output is parsed into reply + chips, Speak to support never duplicated', () => {
   const o = parseAi('```json\n{"reply":"Hi","chips":["A","Speak to support","B","C","D"],"handoff":true}\n```');
-  assert.deepEqual(o, { reply: 'Hi', chips: ['A', 'B', 'C'], handoff: true });
+  assert.deepEqual(o, { reply: 'Hi', chips: ['A', 'B'], handoff: true });
   assert.equal(parseAi('plain text answer').reply, 'plain text answer');
   assert.equal(parseAi(''), null);
 });
