@@ -1,6 +1,9 @@
 import { getApp } from '../lib/deps.js';
 
 const routes = {
+  'app-config': 'appConfigRoute',
+  activity: 'activity',
+  'push-subscribe': 'pushSubscribe',
   account: 'account',
   'chat-eligibility': 'chatEligibility',
   'chat-history': 'chatHistory',
