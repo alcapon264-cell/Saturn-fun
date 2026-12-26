@@ -210,6 +210,22 @@ test('pictures: stored apart, listed as size only, served only to members, valid
   assert.equal((await send('ta', { d, w: 8, h: 8 }, { text: 'both' })).statusCode, 400);
 });
 
+test('videos: short clip stored apart, listed as size only, served only to members, validated', async () => {
+  const s = setup(); const c = await s.mutual(); const d = Buffer.from('fake-mp4-bytes').toString('base64');
+  const send = (t, video, extra = {}) => { s.tick(1000); return s.call(s.app.chatSend, t, { conversation: c, cid: 'cid-v-' + Math.random().toString(36).slice(2, 10), video, ...extra }); };
+  assert.equal((await send('ta', { d, mime: 'video/mp4;codecs=avc1', ms: 6000, w: 480, h: 848 })).statusCode, 200);
+  const h = (await s.hist('tb', c)).body.messages; assert.deepEqual(h[0].video, { w: 480, h: 848, ms: 6000 }); assert.equal(JSON.stringify(h).includes(d), false);
+  assert.equal((await s.list('tb')).body.items[0].last.text, 'Video');
+  const get = (t, id) => s.call(s.app.chatVideo, t, { conversation: c, id });
+  const g = await get('tb', h[0].id); assert.equal(g.statusCode, 200); assert.equal(g.body.d, d); assert.equal(g.body.mime, 'video/mp4');
+  assert.equal((await get('tc', h[0].id)).statusCode, 404); assert.equal((await get(null, h[0].id)).statusCode, 401);
+  const ok = { d, mime: 'video/webm', ms: 5000, w: 480, h: 480 };
+  for (const bad of [{ ...ok, d: 'x!' }, { ...ok, mime: 'video/avi' }, { ...ok, ms: 100 }, { ...ok, ms: 20000 }, { ...ok, w: 0 }, { ...ok, w: 4000 }, { ...ok, d: 'A'.repeat(760001) }])
+    assert.equal((await send('ta', bad)).statusCode, 400);
+  assert.equal((await send('ta', ok, { text: 'both' })).statusCode, 400);
+  assert.equal((await send('ta', ok)).statusCode, 200);
+});
+
 test('read receipts: opening history stamps the reader, the sender sees peerReadAt in history and list', async () => {
   const s = setup(); const c = await s.mutual();
   s.tick(1000); const r = await s.call(s.app.chatSend, 'ta', { conversation: c, cid: 'cid-r-' + Math.random().toString(36).slice(2, 10), text: 'hello' });

@@ -16,6 +16,7 @@ const routes = {
   'chat-send': 'chatSend',
   'chat-voice': 'chatVoice',
   'chat-image': 'chatImage',
+  'chat-video': 'chatVideo',
   'chat-group-create': 'chatGroupCreate',
   'chat-group-info': 'chatGroupInfo',
   'chat-group-leave': 'chatGroupLeave',
