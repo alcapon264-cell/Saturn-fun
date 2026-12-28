@@ -169,3 +169,30 @@ test('GET /api/ath: validation, CORS, response shape', async () => {
     assert.equal((await call({ network: 'solana', token: SOL_MINT }, 'https://evil.example')).statusCode, 403);
   } finally { globalThis.fetch = real; }
 });
+
+// r998: bad ticks never enter the ATH, and old unverified records (no v:2) are never served and are replaced even by a LOWER verified value.
+test('highOf rejects a bad tick: a high more than 50x above the same candle\'s open and close', () => {
+  const end = Math.floor(NOW / 1000 / DAY) * DAY;
+  const list = [[end - DAY, 1, 1.4, 0.9, 1.1, 1], [end, 1, 1.79e12, 1, 1, 1]];
+  const r = highOf(list); assert.equal(r.hi, 1.4); assert.equal(r.n, 1);
+  assert.equal(highOf([[end, 1, 1.79e12, 1, 1, 1]]), null);
+});
+test('an old record with no v:2 (e.g. a $1.79T bad tick) is not served and is overwritten by the verified, lower value', async () => {
+  const fs = fakeFirestore(), clock = { t: NOW };
+  await fs.doc(athKey('solana', SOL_MINT)).set({ athUsd: 1.79e12, full: true, since: 1, pools: [], updatedAt: 1 });
+  const market = { pools: { [SOL_MINT.toLowerCase()]: [CURVE] }, highs: { [CURVE]: [0.00002, 0.00005, 0.00003] } };
+  const eng = mkEngine(fs, market, clock);
+  const peek = await eng.get('solana', SOL_MINT, null, false, true);          // list prefetch: the bad record is not returned
+  assert.equal(peek.status, 404);
+  const r = await eng.get('solana', SOL_MINT, null, false);                    // normal read: verifies from candles
+  assert.equal(r.status, 200); assert.equal(r.body.athUsd, 0.00005);
+  const saved = (await fs.doc(athKey('solana', SOL_MINT)).get()).data();
+  assert.equal(saved.athUsd, 0.00005); assert.equal(saved.v, 2);               // the bad value is gone from the database
+});
+test('an old bad record is not returned when the candle check fails either: 404/502, never the bad number', async () => {
+  const fs = fakeFirestore(), clock = { t: NOW };
+  await fs.doc(athKey('solana', SOL_MINT)).set({ athUsd: 1.79e12, full: true });
+  const eng = mkEngine(fs, { pools: {}, highs: {}, down: true }, clock);
+  const r = await eng.get('solana', SOL_MINT, null, false);
+  assert.ok(r.status === 404 || r.status === 502); assert.notEqual(r.body.athUsd, 1.79e12);
+});
