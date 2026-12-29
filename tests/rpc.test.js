@@ -7,7 +7,7 @@ const call = async (h, { origin = ORIGIN, body = {}, method = 'POST', ip = '2.2.
 test('rpc: allowed origin + allowed method is forwarded', async () => { const { app, calls } = mk(); const r = await call(app.rpcProxy, { body: { jsonrpc: '2.0', id: 9, method: 'getBalance', params: ['x'] } }); assert.equal(r.statusCode, 200); assert.equal(r.body.result.value, 42); assert.equal(r.headers['access-control-allow-origin'], ORIGIN); assert.deepEqual(calls[0].method, 'getBalance'); });
 test('rpc: getSlot and getTokenAccountBalance read methods are forwarded', async () => {
   const { app, calls } = mk();
-  for (const method of ['getSlot', 'getTokenAccountBalance']) {
+  for (const method of ['getSlot', 'getTokenAccountBalance', 'getTokenLargestAccounts']) {
     const r = await call(app.rpcProxy, { body: { method, params: ['So11111111111111111111111111111111111111112'] } });
     assert.equal(r.statusCode, 200, method);
     assert.equal(calls.at(-1).method, method);
