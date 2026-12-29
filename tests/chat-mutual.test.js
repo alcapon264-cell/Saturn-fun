@@ -220,7 +220,7 @@ test('videos: short clip stored apart, listed as size only, served only to membe
   const g = await get('tb', h[0].id); assert.equal(g.statusCode, 200); assert.equal(g.body.d, d); assert.equal(g.body.mime, 'video/mp4');
   assert.equal((await get('tc', h[0].id)).statusCode, 404); assert.equal((await get(null, h[0].id)).statusCode, 401);
   const ok = { d, mime: 'video/webm', ms: 5000, w: 480, h: 480 };
-  for (const bad of [{ ...ok, d: 'x!' }, { ...ok, mime: 'video/avi' }, { ...ok, ms: 100 }, { ...ok, ms: 20000 }, { ...ok, w: 0 }, { ...ok, w: 4000 }, { ...ok, d: 'A'.repeat(760001) }])
+  for (const bad of [{ ...ok, d: 'x!' }, { ...ok, mime: 'video/avi' }, { ...ok, ms: 100 }, { ...ok, ms: 70000 }, { ...ok, w: 0 }, { ...ok, w: 4000 }, { ...ok, d: 'A'.repeat(760001) }])
     assert.equal((await send('ta', bad)).statusCode, 400);
   assert.equal((await send('ta', ok, { text: 'both' })).statusCode, 400);
   assert.equal((await send('ta', ok)).statusCode, 200);
